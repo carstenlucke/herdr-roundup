@@ -157,6 +157,31 @@ test("CHR-32, CHR-47: the footer on the rail centres its icons with the label as
   assert.deepEqual(cx.errors, []);
 });
 
+test("CHR-63: the Settings dot also shows an update that is available and not being downloaded by itself (Herdr 0.1.21)", () => {
+  const up = (app, mode) => ({ app: { version: "0.1.21", ready: null, updates: true, available: null, downloading: false, error: null, ...app },
+    notes: [], core: {}, mode, off_because: null, checked: null, check_failed: false, checks: true, checking: false });
+  const dotted = () => Boolean(find(byId(render(), "settings"), (e) => e.style("bg")?.[0] === "accent"));
+  herdr.set({ layout: sidebar(268), updates: up({}, "auto") });
+  const { cx, render } = mount(Chrome, { props: { footer: true } });
+  assert.equal(dotted(), false, "nothing waiting: no dot");
+  for (const mode of ["notify", "off"]) {
+    herdr.set({ updates: up({ available: "0.1.22" }, mode) });
+    assert.equal(dotted(), true, `${mode}: available, nobody downloads it: a dot`);
+  }
+  herdr.set({ updates: up({ available: "0.1.22", downloading: true }, "auto") });
+  assert.equal(dotted(), false, "auto while it downloads: no dot yet");
+  herdr.set({ updates: up({ available: "0.1.22" }, "auto") });
+  assert.equal(dotted(), true, "auto, available and not (yet) downloading: a dot");
+  herdr.set({ updates: up({ available: "0.1.22", downloading: true, ready: "0.1.22" }, "auto") });
+  assert.equal(dotted(), true, "ready: a dot, whatever else");
+  // Herdr 0.1.17 to 0.1.20: no available, downloading or mode.
+  herdr.set({ updates: { app: { version: "0.1.20", ready: null, updates: true }, notes: [], core: {}, checked: null, checks: true, checking: false } });
+  assert.equal(dotted(), false, "older Herdr, nothing ready: no dot");
+  herdr.set({ updates: { app: { version: "0.1.20", ready: "0.1.21", updates: true }, notes: [], core: {}, checked: null, checks: true, checking: false } });
+  assert.equal(dotted(), true, "older Herdr, ready: a dot");
+  assert.deepEqual(cx.errors, []);
+});
+
 function byText(root, text) {
   return find(root, (e) => e.kids?.some((k) => k === text));
 }

@@ -97,7 +97,7 @@ on macOS, and can be dragged between 44 and 480px). Top to bottom:
     1px `dim` border.
 - **Agents** (`roundup-agents`, Herdr's `agents` list, the other half, at least 90px).
 - **Footer** (69px, `border` line on top): "Settings" (a small `accent` dot
-  when an app update is ready) and "Add machine" in `dim`, each with a 14px
+  when an app update is ready, or available and not downloading by itself) and "Add machine" in `dim`, each with a 14px
   icon; on the rail only the icons, centred in 32px cells, label as
   tooltip, the dot on the Settings icon's top right.
 
@@ -489,7 +489,8 @@ from `readTextFile(appHome() + "/layouts/" + shared("layout") + ".json")`
 `mod.open {name: "picker"}`; the toggle stores the width in shared
 `sidebar.width`, sets `sidebar.collapsed`, runs `layout.resize {id:
 "sidebar", px}`. Footer: `app.settings`, `mod.open {name: "machine-add"}`,
-`updates().app.ready`.
+`updates()`: `app.ready`, or `app.available` unless `mode` is "auto" and
+`app.downloading` (Herdr 0.1.21).
 
 The update check (`update.js`, brand copy only) GETs
 `https://api.github.com/repos/carstenlucke/herdr-roundup/releases?per_page=30`
