@@ -20,7 +20,7 @@ export const changeColors = (t) => [t.ansi2, t.ansi3, t.ansi1]; // NEW, MODIFIED
 
 // Why git's files can't serve a search here, once git has answered.
 export function gitReason(g) {
-  return !g.known ? "" : g.rootIgnored ? "Git ignores this folder" : g.repo ? "Git can't list this folder" : noRepo(g);
+  return !g.known ? "" : g.rootIgnored ? "Git ignores this folder" : g.repo ? "Git can't list this folder" : g.failed ? GIT_FAILED : noRepo(g);
 }
 
 // The note over the list (null: none). s: the panel's { error, root, view, git, query,

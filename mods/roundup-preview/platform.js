@@ -1,13 +1,14 @@
 // The commands behind the ⋯ menu's Open in editor, Open with default app and Reveal,
 // per system. Pure (no Herdr imports); this repo has no tests for it yet.
-// A system is "macos", "linux" or "windows" for files on this computer, or "remote" for
+// A system is "macos", "linux", "windows" or "wsl" (Herdr on Windows with a WSL distribution:
+// Linux programs and paths, Windows' desktop) for files on this computer, or "remote" for
 // files on another machine: no desktop to open them in, so no command at all.
 // A command is [program, args]; an action with no command on a system is hidden.
-import { dirname, native } from "./paths.js";
+import { dirname, native, hostSystem } from "./paths.js";
 import { editorCommand } from "./editor-command.js";
 
-export function systemOf(platform, on) {
-  return on ? "remote" : platform;
+export function systemOf(platform, on, wsl) {
+  return on ? "remote" : hostSystem(platform, wsl);
 }
 
 // PowerShell reads everything after -Command as script and takes no argv, so each value
@@ -52,9 +53,28 @@ const WINDOWS = {
   editor: (path) => withProfile(EDITOR, win(path)),
 };
 
+// With WSL the file's path is Linux's: Explorer, through WSL's interop, gets it in Windows'
+// form (\\wsl.localhost\… or C:\…). Explorer ends with 1 even when it did what it was asked, so
+// whether the file is there is told beforehand. `$2`: "/select," for Reveal, its own argument:
+// joined to a quoted path, Explorer opens its default folder instead.
+const WSL_EXPLORER = `
+command -v explorer.exe >/dev/null || { echo "Windows can't be reached from WSL: is its interop off?" >&2; exit 1; }
+[ -e "$1" ] || { echo "This file is gone" >&2; exit 1; }
+w=$(wslpath -w "$1") || exit 1
+if [ -n "$2" ]; then explorer.exe "$2" "$w"; else explorer.exe "$w"; fi
+exit 0`;
+
+const WSL = {
+  open: (path) => ["sh", ["-c", WSL_EXPLORER, "open", path]],
+  reveal: (path) => ["sh", ["-c", WSL_EXPLORER, "reveal", path, "/select,"]],
+  // $VISUAL or $EDITOR as the distribution's login shell has it, else Windows' default app.
+  editor: (path) => editorCommand(path, "explorer.exe"),
+};
+
 /** The commands for `system`. `tools`: the optional programs found on this computer (`xdg-open`). */
 export function commands(system, tools) {
   if (system === "windows") return WINDOWS;
+  if (system === "wsl") return WSL;
   if (system === "macos") return { editor: (p) => editorCommand(p, "open"), open: (p) => ["open", [p]], reveal: (p) => ["open", ["-R", p]] };
   if (system === "linux") return { editor: (p) => editorCommand(p, "xdg-open"),
     ...(tools.has("xdg-open") ? { open: (p) => ["xdg-open", [p]], reveal: (p) => ["xdg-open", [dirname(p)]] } : {}) };
@@ -63,5 +83,5 @@ export function commands(system, tools) {
 
 /** The Reveal item's label, naming the system's own file manager. */
 export function revealLabel(system) {
-  return system === "windows" ? "Show in Explorer" : system === "linux" ? "Open containing folder" : "Reveal in Finder";
+  return system === "windows" || system === "wsl" ? "Show in Explorer" : system === "linux" ? "Open containing folder" : "Reveal in Finder";
 }

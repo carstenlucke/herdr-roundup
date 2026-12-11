@@ -147,8 +147,11 @@ export default class Agents extends View {
     else localStorage.removeItem("pins");
   }
 
+  // When the agent's state last changed (ms). Herdr 0.1.19 knows it (`AgentInfo.since`), also for
+  // changes while no copy of this mod ran; it is null for an older core or a remote agent, and
+  // Herdr 0.1.17 and 0.1.18 have no such field: then our own stamp from `track`.
   since(a) {
-    return this.changed[a.address]?.at ?? 0;
+    return a.since ?? this.changed[a.address]?.at ?? 0;
   }
 
   rank(a) {
