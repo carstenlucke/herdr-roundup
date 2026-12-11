@@ -114,7 +114,9 @@ on macOS, and can be dragged between 44 and 480px). Top to bottom:
   and a `roundup-pane` header (30px, on top, always shown): the program's
   icon, the pane's name (medium `foreground`), its id in a small mono chip
   (10.5px, `dim` on `hover`: a terminal's address such as `t5j`, or a mod
-  pane's id shortened to `p` and 6 hex digits), the folder in `dim`, the
+  pane's id shortened to `p` and 6 hex digits), the folder in `dim` and
+  `· <branch>` where git has one (the folder gives way, the branch keeps up
+  to 160px; a tooltip shows both), the
   agent's context meter and status; on hover rename, split right, split
   down, zoom and close come in before the meter, so meter and status stay
   put. The meter (Claude Code, Codex, pi and opencode panes) is a pill: a

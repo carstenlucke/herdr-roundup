@@ -22,7 +22,7 @@ import { h_flex } from "gpui-base";
 import { panes, terminals, props, run, theme, settings, home, hc, shared, setShared, focused, layout, window } from "herdr";
 import { closePane, givenName, fallbackName } from "./close.js";
 import { menuView, shortcut } from "./menu.js";
-import { folder, paneId, paneFrame, oldName, OLD_LABEL, OLD_NAMES, MOVED } from "./header-text.js";
+import { place, paneId, paneFrame, oldName, OLD_LABEL, OLD_NAMES, MOVED } from "./header-text.js";
 // Roundup's own: the agent's context meter (context/, context-io.js, context-view.js; RECIPE "Context").
 import { ContextReader, sweep } from "./context/reader.js";
 import { makeIo } from "./context-io.js";
@@ -210,7 +210,7 @@ export default class Pane extends View {
     const given = givenName(p);
     const fallback = fallbackName(p);
     const name = given || fallback;
-    const id = paneId(p);
+    const id = paneId(p), where = place(p, home());
     const pic = icon(p.program, 14, t.dim);
     const font = settings().font_family ?? "JetBrains Mono";
     const st = p.status;
@@ -271,7 +271,16 @@ export default class Pane extends View {
         .tooltip(`${id.copied} · double-click to copy`)
         .on_click((e, cx) => { if (e.click_count === 2) { cx.stop_propagation(); this.copyId(cx, id); } })
         .child(this.copied ? "copied" : id.shown))
-      .child(div().flex_1().truncate().text_color(t.dim).child(folder(p.cwd, home())))
+      // The folder gives way first; the branch keeps up to 160px (header-text.js, place).
+      .child(h_flex()
+        .id(`ph-place-${pane}`)
+        .flex_1()
+        .min_w(0)
+        .items_center()
+        .text_color(t.dim)
+        .when(Boolean(where.full), (el) => el.tooltip(where.full))
+        .child(div().min_w(0).truncate().child(where.folder))
+        .when(Boolean(where.branch), (el) => el.child(div().flex_none().max_w(160).truncate().ml(4).child(`· ${where.branch}`))))
       // Roundup: the hover buttons come before the meter and the status (Herdr: after the status),
       // so those two stay where they are when the pointer enters the header.
       .when(this.hovered, el => el

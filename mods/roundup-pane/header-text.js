@@ -1,4 +1,4 @@
-// What the pane's header writes: its folder and its id chip, and what becomes of a name from
+// What the pane's header writes: its folder and branch and its id chip, and what becomes of a name from
 // before Herdr named panes. Pure, so tests/header-text.test.mjs runs it in node: `home` comes in
 // as a parameter.
 
@@ -7,6 +7,15 @@ export function folder(cwd, home) {
   if (!cwd) return "";
   const h = home;
   return cwd === h ? "~" : cwd.startsWith(h + "/") ? "~" + cwd.slice(h.length) : cwd;
+}
+
+// The header's place after the id chip: the folder, then the git branch there (Herdr's sheet-pane
+// 0.1.19, `256acfa`; `PaneInfo.branch` since 0.1.17), and the whole of it for the tooltip. Herdr
+// writes one text cut from its end; a worktree's long path would then cut the branch away first,
+// where it tells most, so the header cuts the folder and keeps the branch (main.js).
+export function place(p, home) {
+  const f = folder(p.cwd, home), branch = p.branch || null;
+  return { folder: f, branch, full: branch ? `${f} · ${branch}` : f };
 }
 
 // What the id chip shows and what a double-click copies.
