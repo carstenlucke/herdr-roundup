@@ -813,7 +813,9 @@ of global `tab.close` and `pane.close`.
   title's thread id and writes it only after the first message.
 - **Mods can't import from each other:** `find()` and `narrow()` are copied
   into both chrome mods, `close.js` and `menu.js` from `roundup-tabs` into
-  `roundup-pane`. `scripts/sync.sh` stops when those differ.
+  `roundup-pane`, and `shortcut.js` (Herdr's `formatShortcut`) into
+  `roundup-menu`, `roundup-tabs` and `roundup-pane`. `scripts/sync.sh`
+  stops when those differ.
 - **Tab doesn't move a dialog's keyboard by itself:** the dialog hears Tab
   go down and moves it (`stop_propagation`).
 - **Read git's branch from `--porcelain=v2 --branch`:** v1's `[ahead 1]`

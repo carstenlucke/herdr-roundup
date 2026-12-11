@@ -180,9 +180,10 @@ test("only update.js fetches, and only the release list's pages; no other networ
 });
 
 // PAN-01
-test("roundup-pane's close.js and menu.js are copies of roundup-tabs'", () => {
-  for (const f of ["close.js", "menu.js"])
+test("roundup-pane's close.js, menu.js and shortcut.js are copies of roundup-tabs'; roundup-menu's shortcut.js too", () => {
+  for (const f of ["close.js", "menu.js", "shortcut.js"])
     assert.equal(read(`mods/roundup-pane/${f}`), read(`mods/roundup-tabs/${f}`), `mods/roundup-pane/${f} and mods/roundup-tabs/${f} differ: copy one over the other`);
+  assert.equal(read("mods/roundup-menu/shortcut.js"), read("mods/roundup-tabs/shortcut.js"), "mods/roundup-menu/shortcut.js and mods/roundup-tabs/shortcut.js differ: copy one over the other");
 });
 
 // PAN-02
