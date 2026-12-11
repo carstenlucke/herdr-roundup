@@ -3,14 +3,28 @@
 //
 // Adapted from cybertron288/herdr-mods `filetree` (MIT, (c) 2026 cybertron288).
 // See THIRD_PARTY_NOTICES.md.
-import { agents, exec, focused, notify, panes, run, window } from "herdr";
+import { agents, exec, focused, notify, panes, run, settings, window } from "herdr";
 import { psQuote } from "./disk-rules.js";
+import { hostSystem } from "./paths.js";
 import { relTo } from "./tree.js";
+
+// With WSL (Herdr 0.1.19) the path is Linux's and Windows opens it: Explorer, through WSL's
+// interop, with the path in Windows' form (\\wsl.localhost\… or C:\…). Explorer ends with 1 even
+// when it did what it was asked: whether the file is there is told beforehand. `$2` is "/select,"
+// for Reveal, as its own argument (see revealExternal).
+export const WSL_EXPLORER = `
+command -v explorer.exe >/dev/null || { echo "Windows can't be reached from WSL: is its interop off?" >&2; exit 1; }
+[ -e "$1" ] || { echo "This file is gone" >&2; exit 1; }
+w=$(wslpath -w "$1") || exit 1
+if [ -n "$2" ]; then explorer.exe "$2" "$w"; else explorer.exe "$w"; fi
+exit 0`;
+const wsl = () => hostSystem(window()?.platform, settings()?.wsl) === "wsl";
 
 // This computer only.
 export async function openExternal(abs) {
   const platform = window()?.platform;
-  const r = platform === "macos" ? await exec("open", ["--", abs])
+  const r = wsl() ? await exec("sh", ["-c", WSL_EXPLORER, "open", abs])
+    : platform === "macos" ? await exec("open", ["--", abs])
     : platform === "windows" ? await exec("powershell", ["-NoProfile", "-Command", `Invoke-Item -LiteralPath ${psQuote(abs)}`])
     : await exec("xdg-open", [abs]);
   if (r.code !== 0) throw new Error(r.stderr.trim() || "No app opens this file");
@@ -19,6 +33,11 @@ export async function openExternal(abs) {
 // This computer only.
 export async function revealExternal(abs) {
   const platform = window()?.platform;
+  if (wsl()) {
+    const r = await exec("sh", ["-c", WSL_EXPLORER, "reveal", abs, "/select,"]);
+    if (r.code !== 0) throw new Error(r.stderr.trim() || "Cannot show this file");
+    return;
+  }
   // Explorer ends with 1 even when it showed the file: on Windows, a path that is gone is
   // what can be told beforehand.
   if (platform === "windows") {

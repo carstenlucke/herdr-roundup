@@ -4,7 +4,8 @@
 // The parsing is adapted from cybertron288/herdr-mods `filetree` (MIT, (c) 2026
 // cybertron288), itself a port of claude-code-filetree (MIT, (c) 2026 Kurt Buhler).
 // See THIRD_PARTY_NOTICES.md.
-import { exec, home, window } from "herdr";
+import { exec, home, window, settings } from "herdr";
+import { hostSystem } from "./paths.js";
 import { kinds } from "./disk.js";
 import { ancestors } from "./tree.js";
 import { emptyGit, parseIgnored, parseForced, parseStatus, parseNumstat } from "./git-parse.js";
@@ -26,7 +27,7 @@ export async function runGit(args, root, on) {
   const key = on ?? "";
   const known = gits.get(key);
   if (known) return exec(known, [...READ, ...args], { cwd: root, on });
-  const tries = ["git", ...(!on && window()?.platform === "windows" ? WINDOWS_GITS() : [])];
+  const tries = ["git", ...(!on && hostSystem(window()?.platform, settings()?.wsl) === "windows" ? WINDOWS_GITS() : [])];
   let error;
   for (const cmd of tries) {
     try {
@@ -55,6 +56,13 @@ export async function readGit(root, on, base) {
   let where = base, failed = false;
   if (!where) {
     const top = await g(["rev-parse", "--show-toplevel", "--show-prefix"]).catch(() => { out.missing = true; return null; });
+    // Outside a repo git ends with 128. Another code didn't come from git's answer: with WSL
+    // (Herdr 0.1.19) a program runs behind a cd into root, which fails with its own code when
+    // root is gone (Herdr 0.1.20), and env ends with 127 when there is no git in the distribution.
+    if (top && top.code !== 0 && top.code !== 128) {
+      if (top.code === 127) out.missing = true;
+      else out.failed = true;
+    }
     if (top?.code !== 0) return out;
     // Only the line ends go: a folder's name may begin or end with a space.
     const [dir, prefix = ""] = top.stdout.split(/\r?\n/);

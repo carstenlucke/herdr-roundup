@@ -1,10 +1,10 @@
 // Reading a file as text and showing it as code: shared by the code and Markdown viewers.
 import { div } from "gpui-kit";
 import { Editor, EditorState } from "gpui-base";
-import { readTextFile, exec, theme, settings, window } from "herdr";
+import { readTextFile, exec, theme, settings } from "herdr";
 import { readFailure, tooLong, wholeLines, checked, codeValue } from "../text-file.js";
 import { programs } from "../programs.js";
-import { systemOf } from "../platform.js";
+import { systemHere } from "../host.js";
 
 const HEAD = 4 * 1024 * 1024; // more than text-file.js's LIMIT characters in any encoding; readTextFile stops at 1 MiB
 
@@ -20,7 +20,7 @@ export async function readLongText(file, on) {
     throw new Error(readFailure(String(e?.message ?? e)));
   });
   if (!long) return { text: checked(text), cut: false };
-  const r = await exec(...programs(systemOf(window()?.platform, on)).head(file, HEAD), { on });
+  const r = await exec(...programs(systemHere(on)).head(file, HEAD), { on });
   if (r.code !== 0) throw new Error(r.stderr.trim() || "Cannot read this file");
   return { text: checked(wholeLines(r.stdout)), cut: true };
 }

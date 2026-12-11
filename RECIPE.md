@@ -657,10 +657,11 @@ cache only, `git rev-parse`, the login shell for `$EDITOR`, `open`. Key
 commands for scripts (`scripts/smoke.sh`, none bound): `to-tab`, `raw`,
 `state` (writes each copy's state to shared `roundup-preview.debug`).
 
-**`roundup-files`** (clone of `files` 0.1.18, `place: "none"`, title
+**`roundup-files`** (clone of `files` 0.1.19, `place: "none"`, title
 "Files", `focusable: true`). `main.js` draws the panel and, with
 `props().menu`, the context menu; `disk.js` lists folders (`sh`, PowerShell
-on Windows) and builds the disk's search index with `find`; `git.js` reads
+on Windows, `sh` again with WSL: then everything runs as on Linux, in the
+distribution) and builds the disk's search index with `find`; `git.js` reads
 git; `actions.js` opens, reveals, copies and sends; `icon.js` picks from
 `icons.js`. The tree is a `v_virtual_list` (`on_item_click`,
 `on_item_secondary_click`) with a `Scrollbar` and a
@@ -708,7 +709,9 @@ shared `roundup-files.request` (`{n, action, from, root, on, rel}`), run
 only by the copy whose id is `from`. The keyboard menu is the panel's own
 `Popup` on a 1px point in the list's box; sizes from `on_size_change` are
 divided by `settings().zoom`. Open and Reveal: `open` / `open -R`
-(`Invoke-Item` / `explorer.exe /select` on Windows, `xdg-open` elsewhere).
+(`Invoke-Item` / `explorer.exe /select` on Windows, `xdg-open` elsewhere;
+with WSL Explorer through interop, the path from `wslpath -w`; so too the
+preview's ⋯ menu).
 Key commands (none bound): `focus`, `search`, `view:all`, `view:changed`,
 `source:git`, `source:disk`, `menu`, and for scripts `tab:<rel>` and
 `float:<rel>` (a path below the shown folder). Own art: Symbols 0.0.26 by
