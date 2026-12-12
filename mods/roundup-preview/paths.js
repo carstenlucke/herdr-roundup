@@ -24,6 +24,11 @@ export function dirname(path) {
   return cut < root.length ? root : full.slice(0, cut);
 }
 
+/** The system that runs this computer's programs and holds its files: Herdr's `platform`, or
+ *  "wsl" when Herdr on Windows uses a WSL distribution (`settings().wsl`, Herdr 0.1.19). There
+ *  exec runs in Linux and files have Linux paths, as on "linux"; only Windows opens a file. */
+export const hostSystem = (platform, wsl) => (platform === "windows" && wsl ? "wsl" : platform);
+
 /** A path as opened on `system`: off Windows, a panel at / joins root and path into //etc/x. */
 export const localPath = (path, system) => system === "windows" ? path : path.replace(/^\/{2,}/, "/");
 

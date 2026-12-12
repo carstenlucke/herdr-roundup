@@ -1,6 +1,6 @@
 # Herdr Roundup
 
-A Herdr App layout, cloned from Herdr's `main` (0.1.18); it needs Herdr 0.1.17 or later. See README.md for the layout of the repo.
+A Herdr App layout, cloned from Herdr's `main` (0.1.18; since 0.1.19 Herdr's `main` is a new layout on `sheet-*` mods) and kept up with Herdr 0.1.21, which "Based on" shows; it needs Herdr 0.1.17 or later. See README.md for the layout of the repo.
 
 ## Before changing anything
 

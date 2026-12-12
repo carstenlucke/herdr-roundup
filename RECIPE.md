@@ -97,7 +97,7 @@ on macOS, and can be dragged between 44 and 480px). Top to bottom:
     1px `dim` border.
 - **Agents** (`roundup-agents`, Herdr's `agents` list, the other half, at least 90px).
 - **Footer** (69px, `border` line on top): "Settings" (a small `accent` dot
-  when an app update is ready) and "Add machine" in `dim`, each with a 14px
+  when an app update is ready, or available and not downloading by itself) and "Add machine" in `dim`, each with a 14px
   icon; on the rail only the icons, centred in 32px cells, label as
   tooltip, the dot on the Settings icon's top right.
 
@@ -114,7 +114,9 @@ on macOS, and can be dragged between 44 and 480px). Top to bottom:
   and a `roundup-pane` header (30px, on top, always shown): the program's
   icon, the pane's name (medium `foreground`), its id in a small mono chip
   (10.5px, `dim` on `hover`: a terminal's address such as `t5j`, or a mod
-  pane's id shortened to `p` and 6 hex digits), the folder in `dim`, the
+  pane's id shortened to `p` and 6 hex digits), the folder in `dim` and
+  `· <branch>` where git has one (the folder gives way, the branch keeps up
+  to 160px; a tooltip shows both), the
   agent's context meter and status; on hover rename, split right, split
   down, zoom and close come in before the meter, so meter and status stay
   put. The meter (Claude Code, Codex, pi and opencode panes) is a pill: a
@@ -487,7 +489,8 @@ from `readTextFile(appHome() + "/layouts/" + shared("layout") + ".json")`
 `mod.open {name: "picker"}`; the toggle stores the width in shared
 `sidebar.width`, sets `sidebar.collapsed`, runs `layout.resize {id:
 "sidebar", px}`. Footer: `app.settings`, `mod.open {name: "machine-add"}`,
-`updates().app.ready`.
+`updates()`: `app.ready`, or `app.available` unless `mode` is "auto" and
+`app.downloading` (Herdr 0.1.21).
 
 The update check (`update.js`, brand copy only) GETs
 `https://api.github.com/repos/carstenlucke/herdr-roundup/releases?per_page=30`
@@ -655,10 +658,11 @@ cache only, `git rev-parse`, the login shell for `$EDITOR`, `open`. Key
 commands for scripts (`scripts/smoke.sh`, none bound): `to-tab`, `raw`,
 `state` (writes each copy's state to shared `roundup-preview.debug`).
 
-**`roundup-files`** (clone of `files` 0.1.18, `place: "none"`, title
+**`roundup-files`** (clone of `files` 0.1.19, `place: "none"`, title
 "Files", `focusable: true`). `main.js` draws the panel and, with
 `props().menu`, the context menu; `disk.js` lists folders (`sh`, PowerShell
-on Windows) and builds the disk's search index with `find`; `git.js` reads
+on Windows, `sh` again with WSL: then everything runs as on Linux, in the
+distribution) and builds the disk's search index with `find`; `git.js` reads
 git; `actions.js` opens, reveals, copies and sends; `icon.js` picks from
 `icons.js`. The tree is a `v_virtual_list` (`on_item_click`,
 `on_item_secondary_click`) with a `Scrollbar` and a
@@ -706,7 +710,9 @@ shared `roundup-files.request` (`{n, action, from, root, on, rel}`), run
 only by the copy whose id is `from`. The keyboard menu is the panel's own
 `Popup` on a 1px point in the list's box; sizes from `on_size_change` are
 divided by `settings().zoom`. Open and Reveal: `open` / `open -R`
-(`Invoke-Item` / `explorer.exe /select` on Windows, `xdg-open` elsewhere).
+(`Invoke-Item` / `explorer.exe /select` on Windows, `xdg-open` elsewhere;
+with WSL Explorer through interop, the path from `wslpath -w`; so too the
+preview's ⋯ menu).
 Key commands (none bound): `focus`, `search`, `view:all`, `view:changed`,
 `source:git`, `source:disk`, `menu`, and for scripts `tab:<rel>` and
 `float:<rel>` (a path below the shown folder). Own art: Symbols 0.0.26 by
@@ -813,7 +819,9 @@ of global `tab.close` and `pane.close`.
   title's thread id and writes it only after the first message.
 - **Mods can't import from each other:** `find()` and `narrow()` are copied
   into both chrome mods, `close.js` and `menu.js` from `roundup-tabs` into
-  `roundup-pane`. `scripts/sync.sh` stops when those differ.
+  `roundup-pane`, and `shortcut.js` (Herdr's `formatShortcut`) into
+  `roundup-menu`, `roundup-tabs` and `roundup-pane`. `scripts/sync.sh`
+  stops when those differ.
 - **Tab doesn't move a dialog's keyboard by itself:** the dialog hears Tab
   go down and moves it (`stop_propagation`).
 - **Read git's branch from `--porcelain=v2 --branch`:** v1's `[ahead 1]`

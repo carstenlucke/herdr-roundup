@@ -2,16 +2,18 @@
 // Copied as-is into roundup-tabs and roundup-pane, like close.js.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, keys, shared, props, closeOverlay } from "herdr";
+import { theme, keys, window, shared, props, closeOverlay } from "herdr";
+import { formatShortcut } from "./shortcut.js";
 import { MODES, confirmMode, setConfirmMode } from "./close.js";
 
-// The key for the first of these actions bound here: this layout's own section first, then global.
+// The key for the first of these actions bound here, this layout's own section first, then global;
+// as the person reads it (`⌘⇧W`), not as keys.json writes it.
 export function shortcut(actions) {
   const own = `layout:${shared("layout")}`, all = keys();
   for (const action of actions)
     for (const section of [own, "global"]) {
       const k = all.find(b => b.section === section && b.action === action);
-      if (k) return k.keys;
+      if (k) return formatShortcut(k.keys, window()?.platform === "macos");
     }
   return "";
 }

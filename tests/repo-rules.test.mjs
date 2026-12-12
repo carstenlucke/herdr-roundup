@@ -180,9 +180,10 @@ test("only update.js fetches, and only the release list's pages; no other networ
 });
 
 // PAN-01
-test("roundup-pane's close.js and menu.js are copies of roundup-tabs'", () => {
-  for (const f of ["close.js", "menu.js"])
+test("roundup-pane's close.js, menu.js and shortcut.js are copies of roundup-tabs'; roundup-menu's shortcut.js too", () => {
+  for (const f of ["close.js", "menu.js", "shortcut.js"])
     assert.equal(read(`mods/roundup-pane/${f}`), read(`mods/roundup-tabs/${f}`), `mods/roundup-pane/${f} and mods/roundup-tabs/${f} differ: copy one over the other`);
+  assert.equal(read("mods/roundup-menu/shortcut.js"), read("mods/roundup-tabs/shortcut.js"), "mods/roundup-menu/shortcut.js and mods/roundup-tabs/shortcut.js differ: copy one over the other");
 });
 
 // PAN-02
@@ -199,7 +200,7 @@ test("roundup-files is a focusable clone of Herdr's files, in the layout's files
   const m = JSON.parse(read("mods/roundup-files/mod.json"));
   assert.equal(m.focusable, true, "mods/roundup-files/mod.json: focusable");
   assert.equal(m.place, "none", "mods/roundup-files/mod.json: place");
-  assert.deepEqual(m.cloned_from, { name: "files", version: "0.1.18" }, "mods/roundup-files/mod.json: cloned_from");
+  assert.deepEqual(m.cloned_from, { name: "files", version: "0.1.19" }, "mods/roundup-files/mod.json: cloned_from");
   let files;
   (function walk(v) { if (v && typeof v === "object") { if (v.id === "files") files = v; Object.values(v).forEach(walk); } })(layout);
   assert.equal(files?.content?.mod, "roundup-files", `layouts/${NAME}.json: block "files"`);

@@ -7,7 +7,7 @@
 // beside them, Esc closes, and only the header's free part drags the window.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, theme, notify, watchFolder, shared, setShared, exec, window, run, panes, focused, closeOverlay, nextCommand } from "herdr";
+import { props, theme, notify, watchFolder, shared, setShared, exec, run, panes, focused, closeOverlay, nextCommand } from "herdr";
 import { viewerFor, basename } from "./kinds.js";
 import { key } from "./cache-key.js";
 import { dirname, native, localPath, changedFile, normalize } from "./paths.js";
@@ -17,7 +17,7 @@ import { iconButton, rawOn } from "./viewers/controls.js";
 import { MOVED, FLOAT, openTab, timerOf, newToken, fresh, answered, startFile, floatMoved, releasesFloat } from "./open-file.js";
 import { formatSize } from "./size.js";
 import { programs } from "./programs.js";
-import { systemOf } from "./platform.js";
+import { systemHere } from "./host.js";
 
 // How often a file whose folder can't be watched is looked at (watch).
 const POLL = 3000;
@@ -37,7 +37,7 @@ export class Preview {
     // The floating window's copy: its token, and a handle so Esc reaches it once clicked.
     this.float = float && overlay ? float : null;
     if (this.float) this.handle = cx.focus_handle();
-    this.system = systemOf(window()?.platform, on);
+    this.system = systemHere(on);
     this.history = [];
     this.size = { width: 900, height: 700 };
     // A copy that starts again (a restart, the mod reloaded) shows the file it showed, not the one

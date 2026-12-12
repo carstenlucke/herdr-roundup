@@ -142,6 +142,6 @@ export const pane = (paneId, tabId, extra = {}) => ({
 });
 export const agent = (address, extra = {}) => ({
   address, pane: "", space: "", space_name: "", tab: "", tab_index: 1, tab_name: "", status: "idle", app: null,
-  program: agentProgram(), title: "", pane_name: null, seq: 0, pinned: false, focused: false, ...extra,
+  program: agentProgram(), title: "", pane_name: null, seq: 0, pinned: false, focused: false, since: null, ...extra,
 });
 export const terminal = (address, extra = {}) => ({ address, name: "", argv: [], parent: null, labels: {}, state: "running", ...extra });

@@ -1,8 +1,8 @@
 // node --test 'tests/*.test.mjs' (Node 22.15 or later: it loads the mods' files as ES modules without a package.json).
-// roundup-pane's header: the folder, the id chip, a name from before pane.rename.
+// roundup-pane's header: the folder and branch, the id chip, a name from before pane.rename.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { folder, paneId, paneFrame, oldName, OLD_LABEL, OLD_NAMES, MOVED } from "../mods/roundup-pane/header-text.js";
+import { folder, place, paneId, paneFrame, oldName, OLD_LABEL, OLD_NAMES, MOVED } from "../mods/roundup-pane/header-text.js";
 
 test("folder: home is ~, below home ~/…, a sibling that only starts like home stays, null is \"\"", () => {
   assert.equal(folder("/Users/a", "/Users/a"), "~");
@@ -11,6 +11,14 @@ test("folder: home is ~, below home ~/…, a sibling that only starts like home 
   assert.equal(folder("/tmp", "/Users/a"), "/tmp");
   assert.equal(folder(null, "/Users/a"), "");
   assert.equal(folder("", "/Users/a"), "");
+});
+
+test("PAN-133: place is the folder and the branch where git has one, and both for the tooltip", () => {
+  assert.deepEqual(place({ cwd: "/Users/a/src/x", branch: "main" }, "/Users/a"), { folder: "~/src/x", branch: "main", full: "~/src/x · main" });
+  assert.deepEqual(place({ cwd: "/tmp", branch: null }, "/Users/a"), { folder: "/tmp", branch: null, full: "/tmp" }, "no repo");
+  assert.deepEqual(place({ cwd: "/tmp", branch: "" }, "/Users/a"), { folder: "/tmp", branch: null, full: "/tmp" }, "no branch name");
+  assert.deepEqual(place({ cwd: "/tmp" }, "/Users/a"), { folder: "/tmp", branch: null, full: "/tmp" }, "no field");
+  assert.deepEqual(place({ cwd: null, branch: null }, "/Users/a"), { folder: "", branch: null, full: "" }, "no folder");
 });
 
 test("paneId: a terminal shows and copies its address", () => {

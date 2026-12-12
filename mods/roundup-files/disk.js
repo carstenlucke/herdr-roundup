@@ -5,7 +5,8 @@
 // listDir was adapted from Herdr's `files` 0.1.13 `directory()` (Apache-2.0). buildIndex is adapted from
 // cybertron288/herdr-mods `filetree` (MIT, (c) 2026 cybertron288), itself a port of
 // claude-code-filetree (MIT, (c) 2026 Kurt Buhler). See THIRD_PARTY_NOTICES.md.
-import { exec, home, window } from "herdr";
+import { exec, home, window, settings } from "herdr";
+import { hostSystem } from "./paths.js";
 import { listScript, parseListing, BLOCKED_AT_MOST } from "./listing.js";
 import { PER_FOLDER, INDEX_DIRS, INDEX_PATHS, PRUNE, HOME_PRUNE, psQuote, trimSlash, sortEntries,
   atHome as atHomeIn, prunedName as prunedNameIn, prunedAbove as prunedAboveIn, indexDepth as indexDepthIn } from "./disk-rules.js";
@@ -20,7 +21,8 @@ const LIST_BUDGET = 7 * 1024 * 1024;
 // left for the script, the root and the quoting it adds. sh's limit (ARG_MAX) is far higher.
 const WINDOWS_LINE = 24000, SH_LINE = 100000;
 
-const windows = (on) => !on && window()?.platform === "windows";
+// Windows itself: with WSL (Herdr 0.1.19) the folder is listed in Linux, with sh.
+const windows = (on) => !on && hostSystem(window()?.platform, settings()?.wsl) === "windows";
 // Whether buildIndex can read the disk on `on`. A machine without sh is found only on trying.
 export const diskSearch = (on) => !windows(on);
 // buildIndex can't read the disk there: search keeps to git's files.

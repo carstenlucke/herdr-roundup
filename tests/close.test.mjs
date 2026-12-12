@@ -354,3 +354,22 @@ test("PAN-123: a header the layout puts below its pane draws its divider above i
   assert.deepEqual([head.style("border_t"), head.has("border_b")], [[1], false]);
   bottom.view.close();
 });
+
+test("PAN-133: the header shows the folder, which gives way, and the branch, which keeps 160px, before the meter and the status", async () => {
+  const { render } = await header();
+  const at = (fields) => {
+    herdr.set({ panes: [pane("p1", "tb1", { terminal: "t1", ...fields })] });
+    const root = render();
+    return { root, place: find(root, (e) => e.elementId === "ph-place-p1") };
+  };
+  const { root, place } = at({ cwd: "/srv/a/very/long/worktree/path", branch: "feat+x", status: "working" });
+  assert.ok(place.has("flex_1") && place.has("min_w"), "the place takes the room left");
+  assert.deepEqual(place.style("text_color"), ["dim"]);
+  assert.deepEqual(place.style("tooltip"), ["/srv/a/very/long/worktree/path · feat+x"]);
+  const [dir, branch] = place.kids;
+  assert.deepEqual([texts(dir), dir.style("min_w"), dir.has("truncate"), dir.has("flex_none")], [["/srv/a/very/long/worktree/path"], [0], true, false], "the folder shrinks and is cut");
+  assert.deepEqual([texts(branch), branch.has("flex_none"), branch.style("max_w"), branch.has("truncate")], [["· feat+x"], true, [160], true], "the branch keeps its width up to 160px");
+  assert.ok(root.kids.indexOf(place) < root.kids.findIndex((e) => e.type === "svg" && /spinner/.test(e.arg)), "the status comes after it");
+  const none = at({ cwd: "/srv/app", branch: null }).place;
+  assert.deepEqual([none.kids.length, texts(none)], [1, ["/srv/app"]], "outside a repo only the folder");
+});

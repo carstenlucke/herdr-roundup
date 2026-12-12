@@ -141,3 +141,22 @@ test("AGT-06: what localStorage holds is read with care: broken JSON or another 
   view = mount(Agents, { props: {} }).view;
   assert.deepEqual([view.changed, view.pendingPins], [{}, []]);
 });
+
+test("AGT-07: by priority, agents of one rank go by Herdr's `since` where it has one, else by the mod's own stamp", () => {
+  // The mod's stamps say t1 changed last; Herdr 0.1.19 says t2 did.
+  localStorage.setItem("changed", JSON.stringify({ t1: { s: "working", at: 2000 }, t2: { s: "working", at: 1000 } }));
+  const order = (since1, since2) => {
+    herdr.set({
+      layout: { id: "root", children: [{ id: "sidebar", size: { px: 268 } }] },
+      spaces: [space("sp1", [tab("tb1")], { name: "demo" })],
+      panes: [], terminals: [], props: {},
+      shared: { "agents.sort": "priority" },
+      agents: [row("t1", "One", { status: "working", since: since1 }), row("t2", "Two", { status: "working", since: since2 })],
+    });
+    const root = mount(Agents, { props: {} }).render();
+    return findAll(root, (e) => /^ag-t\d$/.test(e.elementId ?? "")).map((e) => e.elementId);
+  };
+  assert.deepEqual(order(5000, 9000), ["ag-t2", "ag-t1"], "Herdr's since decides");
+  assert.deepEqual(order(null, null), ["ag-t1", "ag-t2"], "null (an older core, a remote agent): the mod's own stamp");
+  assert.deepEqual(order(undefined, undefined), ["ag-t1", "ag-t2"], "no field (Herdr 0.1.17, 0.1.18): the mod's own stamp");
+});

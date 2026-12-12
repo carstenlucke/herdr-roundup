@@ -199,11 +199,15 @@ export default class WorkspaceChrome extends View {
         .text_color(dim ? t.dim : t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
         .on_click(action).child(svg(`mods/roundup-workspace-chrome/${icon}.svg`).size(14))
         .when(!collapsed, el => el.child(label));
-      const ready = div().size(6).rounded_full().bg(t.accent);
+      // Herdr's workspace-chrome 0.1.21 (`678c25f`): the dot for an update that is ready, or one that
+      // is available and not being downloaded by itself ("notify" or "off" in Settings, or "auto"
+      // before it starts). Herdr 0.1.17 to 0.1.20 have no `available` or `mode`: then ready alone.
+      const { app, mode } = updates();
+      const dot = div().size(6).rounded_full().bg(t.accent);
       return v_flex().size_full().bg(t.chrome).border_t(1).border_color(t.border).px(8).pt(4).pb(8).text_size(13)
         .when(collapsed, el => el.px(0).items_center())
         .child(row("settings", "settings", "Settings", false, () => run("app.settings"))
-          .when(Boolean(updates().app.ready), el => el.child(collapsed ? ready.absolute().top(5).right(6) : ready)))
+          .when(Boolean(app.ready || (app.available && !(mode === "auto" && app.downloading))), el => el.child(collapsed ? dot.absolute().top(5).right(6) : dot)))
         .child(row("machine", "plus", "Add machine", true, () => run("mod.open", { name: "machine-add" })));
     }
     return h_flex().size_full().bg(t.chrome).pl(collapsed ? 6 : pad).pr(10).gap(4).items_center().text_size(13.5)

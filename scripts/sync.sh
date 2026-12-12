@@ -8,10 +8,12 @@ gen="--exclude gpui-kit.d.ts --exclude jsconfig.json --exclude .gitkeep"
 name=Herdr-Roundup # the layout's file name, as Settings shows it
 
 # Mods can't import from each other: files they share are copies, and the copies must match.
-for f in close.js menu.js; do
+for f in close.js menu.js shortcut.js; do
   cmp -s "$src/mods/roundup-tabs/$f" "$src/mods/roundup-pane/$f" ||
     { echo "mods/roundup-tabs/$f and mods/roundup-pane/$f differ: copy one over the other" >&2; exit 1; }
 done
+cmp -s "$src/mods/roundup-tabs/shortcut.js" "$src/mods/roundup-menu/shortcut.js" ||
+  { echo "mods/roundup-tabs/shortcut.js and mods/roundup-menu/shortcut.js differ: copy one over the other" >&2; exit 1; }
 # How roundup-files opens roundup-preview (the mod name, its props and its shared keys), and
 # how both tell two spellings of one path apart.
 for f in open-file.js paths.js; do
