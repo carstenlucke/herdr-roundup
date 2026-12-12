@@ -31,8 +31,9 @@ export function listNote(s, rows) {
   if (!s.root) return "No folder";
   if (s.view === "changed") {
     if (!g.known) return "Reading git…";
-    if (!g.repo) return noRepo(g);
+    // failed first: git that couldn't enter the folder has found no repo either (readGit).
     if (g.failed) return GIT_FAILED;
+    if (!g.repo) return noRepo(g);
     return rows.length ? null : s.query.trim() ? "No matching changes" : g.rootUntracked ? "This whole folder is new to git" : g.rootIgnored ? "Git ignores this whole folder" : "No changes";
   }
   if (s.searching && !rows.length) return "Searching…";

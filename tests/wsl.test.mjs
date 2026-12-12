@@ -15,7 +15,7 @@ const { hostSystem } = await import("../mods/roundup-files/paths.js");
 const { listDir, diskSearch } = await import("../mods/roundup-files/disk.js");
 const git = await import("../mods/roundup-files/git.js");
 const { openExternal, revealExternal, WSL_EXPLORER } = await import("../mods/roundup-files/actions.js");
-const { gitReason, GIT_FAILED } = await import("../mods/roundup-files/panel-text.js");
+const { gitReason, listNote, GIT_FAILED } = await import("../mods/roundup-files/panel-text.js");
 const { commands, revealLabel, systemOf } = await import("../mods/roundup-preview/platform.js");
 const { programs } = await import("../mods/roundup-preview/programs.js");
 const { cacheDir, systemHere } = await import("../mods/roundup-preview/host.js");
@@ -68,19 +68,20 @@ test("FIL-118: with WSL runGit runs the distribution's git only, never Git for W
   assert.deepEqual(herdr.calls("exec").map(([cmd]) => cmd), ["git"]);
 });
 
-test("FIL-119: readGit tells git's own \"no repo\" (128) from a git that didn't start (127) and a folder it couldn't enter (any other code)", async () => {
+test("FIL-119: readGit tells git's own \"no repo\" (128) from a git that didn't start (127) and a folder it couldn't enter (any other code); search's reason and Changed's note say which", async () => {
   const dir = mkdtempSync(join(tmpdir(), "roundup-wsl-git-"));
   const answer = (code, stderr) => herdr.onExec((c) => (c.args.includes("rev-parse") ? { code, stderr } : undefined), { times: 1 });
+  const says = (g) => [g.repo, g.missing, g.failed, gitReason(g), listNote({ root: dir, view: "changed", git: g, query: "" }, [])];
   answer(128, "fatal: not a git repository (or any of the parent directories): .git\n");
   let g = await git.readGit(dir, null);
-  assert.deepEqual([g.repo, g.missing, g.failed, gitReason(g)], [false, false, false, "Not a git repository"]);
+  assert.deepEqual(says(g), [false, false, false, "Not a git repository", "Not a git repository"]);
   answer(127, "env: 'git': No such file or directory\n");
   g = await git.readGit(dir, null);
-  assert.deepEqual([g.repo, g.missing, g.failed, gitReason(g)], [false, true, false, "Git not found"]);
+  assert.deepEqual(says(g), [false, true, false, "Git not found", "Git not found"]);
   // Herdr 0.1.20: with WSL a program runs behind a cd into its folder, which fails on its own.
   answer(2, "sh: 1: cd: can't cd to /home/me/gone\n");
   g = await git.readGit(dir, null);
-  assert.deepEqual([g.repo, g.missing, g.failed, gitReason(g)], [false, false, true, GIT_FAILED]);
+  assert.deepEqual(says(g), [false, false, true, GIT_FAILED, GIT_FAILED]);
 });
 
 // A folder with stand-ins: wslpath -w writes a guest path as Windows does, explorer.exe logs its

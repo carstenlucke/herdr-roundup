@@ -13,6 +13,8 @@ test("Changed notes: reading git, no repo or no git, git failed, new or ignored 
   assert.equal(changed({ repo: false }), "Not a git repository");
   assert.equal(changed({ repo: false, missing: true }), "Git not found");
   assert.equal(changed({ failed: true }), "Git can't read this folder");
+  // Git couldn't even say whether the folder is in a repo (readGit, FIL-119): not "no repo".
+  assert.equal(changed({ repo: false, failed: true }), "Git can't read this folder");
   assert.equal(changed({ rootUntracked: true }), "This whole folder is new to git");
   assert.equal(changed({ rootIgnored: true }), "Git ignores this whole folder");
   assert.equal(changed({}), "No changes");

@@ -13,7 +13,8 @@ export const NEW = 0, MODIFIED = 1, DELETED = 2;
 const stronger = (a, b) => (!a ? b : (RANK[b] ?? 0) > (RANK[a] ?? 0) ? b : a);
 
 // repo: inside a work tree; known: git has answered (or there is none); missing: no git started;
-// failed: in a repo, but status failed (too large or slow, a broken index): nothing below is known.
+// failed: in a repo, but status failed (too large or slow, a broken index), or git couldn't
+// say whether root is in one (then repo is false): nothing below is known.
 export const emptyGit = (known = false) => ({
   repo: false, known, missing: false, failed: false, top: "", prefix: "", branch: null,
   status: new Map(), // rel (file or folder) → letter: ? A M R T D U
