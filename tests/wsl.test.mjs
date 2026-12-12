@@ -125,17 +125,41 @@ test("FIL-120, MNU-07: with WSL a gone file and Windows out of reach (interop of
   assert.deepEqual([o.status, o.stderr.trim()], [1, "Windows can't be reached from WSL: is its interop off?"]);
 });
 
+// Open in editor with WSL, run in this sh: `shell` stands in for the login shell the script asks
+// for $VISUAL or $EDITOR, and prints `says` (nothing: no editor). Without it the script would ask
+// this computer's own login shell, whose profile may name an editor.
+function runEditor(s, file, says = "") {
+  const shell = join(s.bin, "login-shell");
+  writeFileSync(shell, `#!/bin/sh\nprintf %s '${says}'\n`); chmodSync(shell, 0o755);
+  const [program, args] = commands("wsl", new Set()).editor(file);
+  return spawnSync(program, args, { env: { PATH: `${s.bin}:/usr/bin:/bin`, SHELL: shell }, encoding: "utf8" });
+}
+
 test("MNU-07: with WSL Open in editor takes the distribution's $VISUAL or $EDITOR, else Windows' default app through Explorer", () => {
   const file = join(mkdtempSync(join(tmpdir(), "roundup-wsl-edit-")), "x.md");
   writeFileSync(file, "");
-  const editor = commands("wsl", new Set()).editor(file);
-  assert.deepEqual(editor[1].slice(-2), [file, "explorer.exe"]);
+  assert.deepEqual(commands("wsl", new Set()).editor(file)[1].slice(-2), [file, "explorer.exe"]);
   const s = standIns();
-  // A login shell that knows no editor: its -lc prints nothing.
-  writeFileSync(join(s.bin, "noeditor"), "#!/bin/sh\nexit 0\n"); chmodSync(join(s.bin, "noeditor"), 0o755);
-  const r = spawnSync(editor[0], editor[1], { env: { PATH: `${s.bin}:/usr/bin:/bin`, SHELL: join(s.bin, "noeditor") }, encoding: "utf8" });
+  const r = runEditor(s, file);
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(s.args(), [`\\\\wsl.localhost\\Ubuntu${file.replaceAll("/", "\\")}`]);
+});
+
+test("MNU-07: with WSL Open in editor without an editor says a gone file and Windows out of reach, and Explorer isn't started", () => {
+  const s = standIns();
+  const r = runEditor(s, join(s.bin, "gone.md"));
+  assert.deepEqual([r.status, r.stderr.trim(), s.args()], [1, "This file is gone", []]);
+  // The same gone file: Windows out of reach is said first, as in WSL_EXPLORER.
+  const off = standIns({ explorer: false });
+  const o = runEditor(off, join(off.bin, "gone.md"));
+  assert.deepEqual([o.status, o.stderr.trim()], [1, "Windows can't be reached from WSL: is its interop off?"]);
+});
+
+test("MNU-07: with WSL an editor of the person's gets a gone file too, without its wait flag, and its exit code is the answer", () => {
+  const s = standIns(), log = join(s.bin, "editor.log"), gone = join(s.bin, "gone.md");
+  writeFileSync(join(s.bin, "myeditor"), `#!/bin/sh\nfor a do printf '%s\\n' "$a"; done >> '${log}'; exit 3\n`); chmodSync(join(s.bin, "myeditor"), 0o755);
+  const r = runEditor(s, gone, `${join(s.bin, "myeditor")} --wait`);
+  assert.deepEqual([r.status, readFileSync(log, "utf8"), s.args()], [3, `${gone}\n`, []]);
 });
 
 test("VW-30: with WSL the cache is the Herdr home in Linux's form, asked of wslpath once; on Windows itself the home with /", async () => {

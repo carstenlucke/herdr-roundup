@@ -1,5 +1,5 @@
 // The commands behind the ⋯ menu's Open in editor, Open with default app and Reveal,
-// per system. Pure (no Herdr imports); this repo has no tests for it yet.
+// per system. Pure (no Herdr imports).
 // A system is "macos", "linux", "windows" or "wsl" (Herdr on Windows with a WSL distribution:
 // Linux programs and paths, Windows' desktop) for files on this computer, or "remote" for
 // files on another machine: no desktop to open them in, so no command at all.
