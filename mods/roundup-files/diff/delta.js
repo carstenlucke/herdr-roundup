@@ -7,20 +7,27 @@ import { program, unwrap } from "./launch.js";
 // One git call, set up for this run only (-c): delta as the pager of `git diff`, and an alias
 // that runs the diff from git's own shell (Git for Windows brings one). pager.diff beats
 // core.pager and the person's `[pager] diff` (even `false`), but not GIT_PAGER: the alias
-// unsets that. Git starts the pager through a shell, which takes the quotes, and gives less -F
-// (leave at once when the diff fits the screen) where LESS isn't set: the pane would close
-// before it was read, so -F and -X are switched back off. The person's own delta settings
-// (side by side, line numbers, theme) come from their git config as always.
+// unsets that. Git starts the pager through a shell, which takes the backslashes (delta gets
+// `--pager=less -R -+F -+X` as one argument), and gives less -F (leave at once when the diff
+// fits the screen) where LESS isn't set: the pane would close before it was read, so -F and -X
+// are switched back off. The person's own delta settings (side by side, line numbers, theme)
+// come from their git config as always.
+// No fixed part of the call holds a `"`: on Windows a tab's program runs through PowerShell
+// (`& 'git' '…'`), and Windows PowerShell 5.1 hands an argument with a space on in `"…"`
+// without guarding a `"` inside it: the pager fell apart (`unknown option: -R`, Windows test
+// 2026-12-13). Nor a `'`, which would hang on Herdr doubling it for PowerShell. Only a file's
+// name may hold either: it is the person's.
 // Against HEAD: staged and unstaged together, as the panel's Changed lists them. A repo
 // without a commit has no HEAD (rev-parse ends with 1): then against the empty tree, which
 // shows the same; a fatal error (128) stays one. A file git doesn't know yet has no diff
 // there: it is compared with nothing (--no-index ends with 1 when they differ). git appends
-// the arguments ("$@"), so the fixed `--` stands before a file and after the base. The -c
-// values and --literal-pathspecs reach the inner git through the environment: paths are
-// from the repo's top (-C) and taken as written (a name may hold a "*" or be "HEAD").
-const PAGER = 'pager.diff=delta --paging=always --pager="less -R -+F -+X"';
+// the arguments ("$@"), so the fixed `--` stands before a file and after the base (unquoted:
+// it holds only an object id from rev-parse or hash-object). The -c values and
+// --literal-pathspecs reach the inner git through the environment: paths are from the repo's
+// top (-C) and taken as written (a name may hold a "*" or be "HEAD").
+const PAGER = "pager.diff=delta --paging=always --pager=less\\ -R\\ -+F\\ -+X";
 const ALIAS = "roundup-diff";
-const DIFF = `alias.${ALIAS}=!unset GIT_PAGER; b=$(git rev-parse -q --verify HEAD) || { test $? = 1 || exit 1; b=$(git hash-object -t tree --stdin </dev/null) || exit 1; }; exec git diff "$b" --`;
+const DIFF = `alias.${ALIAS}=!unset GIT_PAGER; b=$(git rev-parse -q --verify HEAD) || { test $? = 1 || exit 1; b=$(git hash-object -t tree --stdin </dev/null) || exit 1; }; exec git diff $b --`;
 const NEW = `alias.${ALIAS}=!unset GIT_PAGER; exec git diff --no-index -- /dev/null`;
 // The outer git reads the file's name before the alias's `--`: "--help" would be `git help
 // roundup-diff`, and an untracked "-" stdin for --no-index. A name with a leading "-" goes as

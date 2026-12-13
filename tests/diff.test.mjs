@@ -102,7 +102,7 @@ test("choose: the chosen tool where the machine has it, else the first it has, a
 });
 
 test("delta: one git call per file, delta as pager.diff and the diff as an alias of this run, paths from the repo's top", () => {
-  const head = ["git", "--literal-pathspecs", "-C", TOP, "-c", 'pager.diff=delta --paging=always --pager="less -R -+F -+X"', "-c"];
+  const head = ["git", "--literal-pathspecs", "-C", TOP, "-c", "pager.diff=delta --paging=always --pager=less\\ -R\\ -+F\\ -+X", "-c"];
   const all = deltaArgv(null), one = deltaArgv("src/a*.ts", false), fresh = deltaArgv("new.txt", true);
   assert.deepEqual(all.slice(0, 7), head);
   assert.deepEqual(all.slice(8), ["roundup-diff"]);
@@ -110,11 +110,26 @@ test("delta: one git call per file, delta as pager.diff and the diff as an alias
   assert.equal(one[7], all[7], "a file and all of them: the same diff");
   assert.match(all[7], /^alias\.roundup-diff=!unset GIT_PAGER; /, "GIT_PAGER would beat pager.diff");
   assert.match(all[7], /rev-parse -q --verify HEAD\) \|\| \{ test \$\? = 1 \|\| exit 1; /, "without a commit the empty tree; a fatal error stays one");
-  assert.match(all[7], /exec git diff "\$b" --$/);
+  assert.match(all[7], /exec git diff \$b --$/);
   assert.match(fresh[7], /^alias\.roundup-diff=!unset GIT_PAGER; exec git diff --no-index -- \/dev\/null$/);
   assert.ok(!all.some((a) => a.startsWith("core.pager")), "core.pager loses to the person's pager.diff");
   assert.equal(DELTA.mine(["git", "diff", "HEAD"]), false, "a git diff of someone's own");
   assert.equal(DELTA.mine([...all.slice(0, 7), "alias.roundup-diff=!sh", "roundup-diff"]), false, "another alias of that name");
+});
+
+test("no fixed part of a tool's run holds a \": PowerShell (a tab's program on Windows) doesn't guard one; a file's name goes through as it is", () => {
+  const tops = [TOP, "/code/my repo", "C:\\code\\atlas"];
+  for (const t of TOOLS) for (const top of tops) {
+    for (const ask of [{}, { file: "src/a.ts" }, { file: "new.txt", untracked: true }]) {
+      const run = t.argv({ top, file: null, untracked: false, ...ask });
+      const fixed = run.filter((a) => a !== top && a !== ask.file);
+      assert.deepEqual(fixed.filter((a) => a.includes('"')), [], `${t.id} ${JSON.stringify(ask)}`);
+    }
+  }
+  const odd = 'say "hi".txt';
+  assert.equal(deltaArgv(odd).at(-1), odd, "a name with \" (allowed on Unix) as it is");
+  assert.equal(deltaArgv(odd, true).at(-1), odd);
+  assert.equal(DELTA.mine(deltaArgv(odd)), true);
 });
 
 test("launch: the program at its place, behind Herdr's shell launcher only in its exact form", () => {
