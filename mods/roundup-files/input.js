@@ -92,6 +92,19 @@ export function spaceAction(r, view, shift, floats) {
   return floats(r.rel) ? "closeFloat" : "openFloat";
 }
 
+// What d does on row r (null: none selected), in a repo. On a file git has a change for
+// (`changed`; a deleted one too), in both views: its diff in the diff pane, as Space in Changed
+// ("diff"; with Shift in a tab, "diffTab"). Else in Changed, on a folder or no row: the pane
+// with all of the repo's changes, as the button beside the search ("diffAll", "diffAllTab"),
+// only when git lists one (`changes`: how many paths). Without a change to show "none", which
+// opens nothing and says so: Changed without any, a file in All without one. A folder or no
+// row in All: the key isn't the panel's (null).
+export function diffKey(r, view, changed, changes, shift) {
+  if (r && !r.dir && changed) return shift ? "diffTab" : "diff";
+  if (view === "changed") return !changes ? "none" : shift ? "diffAllTab" : "diffAll";
+  return r && !r.dir ? "none" : null;
+}
+
 // The path a script command (`tab:<rel>`, `float:<rel>`) names, or null: one relative to the
 // shown folder, with "/" (or "\") between its parts. Empty, absolute (`/x`, `\x`, `C:x`, UNC)
 // and anything with a ".." part is refused; nothing is trimmed (a name may end in a space).

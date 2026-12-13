@@ -2,7 +2,7 @@
 // roundup-files' clicks and keys: the context menu, the keyboard menu, the cursor's moves.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { menuItems, menuHeight, keyMenuAt, menuKey, moveIndex, clickAction, spaceAction, scriptRel, ROW } from "../mods/roundup-files/input.js";
+import { menuItems, menuHeight, keyMenuAt, menuKey, moveIndex, clickAction, spaceAction, diffKey, scriptRel, ROW } from "../mods/roundup-files/input.js";
 
 const ids = (groups) => groups.map((g) => g.map(([id]) => id));
 const file = { dir: false, gone: false, local: true }, remote = { dir: false, gone: false, local: false };
@@ -49,6 +49,26 @@ test("Space: in Changed a file's diff (with Shift in a tab), elsewhere the float
   assert.equal(spaceAction({ ...f, gone: true }, "all", false, no), "activate");
   assert.equal(spaceAction({ rel: "src", dir: true }, "changed", false, no), "activate");
   assert.equal(spaceAction({ rel: "src", dir: true }, "all", false, no), "activate");
+});
+
+test("d: a changed file's diff in both views (with Shift in a tab); in Changed without a file all changes; without a change nothing opens; a folder or no row in All isn't the panel's", () => {
+  const f = { rel: "a.ts", dir: false }, dir = { rel: "src", dir: true };
+  for (const view of ["changed", "all"]) {
+    assert.equal(diffKey(f, view, true, 3, false), "diff", view);
+    assert.equal(diffKey(f, view, true, 3, true), "diffTab", view);
+    assert.equal(diffKey({ ...f, gone: true }, view, true, 3, false), "diff", `${view}: a deleted file's diff`);
+  }
+  // Changed, no file under the cursor: the pane for them all, if there are any.
+  assert.equal(diffKey(null, "changed", false, 3, false), "diffAll");
+  assert.equal(diffKey(null, "changed", false, 3, true), "diffAllTab");
+  assert.equal(diffKey(dir, "changed", true, 3, false), "diffAll", "a folder has no diff of its own");
+  assert.equal(diffKey(null, "changed", false, 0, false), "none");
+  assert.equal(diffKey(null, "changed", false, 0, true), "none");
+  // All: only a file with a change.
+  assert.equal(diffKey(f, "all", false, 3, false), "none", "an unchanged file while others changed");
+  assert.equal(diffKey(f, "all", false, 0, true), "none");
+  assert.equal(diffKey(dir, "all", true, 3, false), null);
+  assert.equal(diffKey(null, "all", false, 3, false), null);
 });
 
 test("Reveal is \"Reveal in Finder\" on macOS, else \"Show in folder\"", () => {
