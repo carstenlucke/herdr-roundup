@@ -2,7 +2,7 @@
 // roundup-files' clicks and keys: the context menu, the keyboard menu, the cursor's moves.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { menuItems, menuHeight, keyMenuAt, menuKey, moveIndex, clickAction, scriptRel, ROW } from "../mods/roundup-files/input.js";
+import { menuItems, menuHeight, keyMenuAt, menuKey, moveIndex, clickAction, spaceAction, scriptRel, ROW } from "../mods/roundup-files/input.js";
 
 const ids = (groups) => groups.map((g) => g.map(([id]) => id));
 const file = { dir: false, gone: false, local: true }, remote = { dir: false, gone: false, local: false };
@@ -14,6 +14,41 @@ test("menuItems per local file, remote file, folder and deleted file", () => {
   assert.deepEqual(ids(menuItems(folder, true)), [["reveal"], ["copy-rel", "copy-abs"], ["send"]]);
   assert.deepEqual(ids(menuItems(gone, true)), [["copy-rel", "copy-abs"], ["send"]]);
   assert.deepEqual(ids(menuItems({ ...folder, local: false }, true)), [["copy-rel", "copy-abs"], ["send"]]);
+});
+
+test("menuItems in a repo: a changed file's diff entries and lazygit; a folder and an unchanged file get lazygit only", () => {
+  const changed = { ...file, repo: true, changed: true };
+  assert.deepEqual(ids(menuItems(changed, true)), [["float", "tab", "preview", "open", "reveal"], ["diff", "diff-tab", "lazygit"], ["copy-rel", "copy-abs"], ["send"]]);
+  assert.deepEqual(ids(menuItems({ ...gone, repo: true, changed: true }, true)), [["diff", "diff-tab", "lazygit"], ["copy-rel", "copy-abs"], ["send"]], "a deleted file has a diff");
+  assert.deepEqual(ids(menuItems({ ...file, repo: true, changed: false }, true))[1], ["lazygit"]);
+  assert.deepEqual(ids(menuItems({ ...folder, repo: true, changed: true }, true))[1], ["lazygit"]);
+  assert.deepEqual(ids(menuItems({ ...file, repo: false, changed: true }, true)), ids(menuItems(file, true)), "outside a repo nothing is added");
+});
+
+test("menuItems: an entry whose tool the machine lacks says why, as its third part", () => {
+  const why = (m) => Object.fromEntries(menuItems(m, true)[1].map(([id, , off]) => [id, off]));
+  const changed = { ...file, repo: true, changed: true };
+  assert.deepEqual(why(changed), { diff: undefined, "diff-tab": undefined, lazygit: undefined }, "not asked yet: nothing is dimmed");
+  assert.deepEqual(why({ ...changed, hunk: true, lazygit: true }), { diff: undefined, "diff-tab": undefined, lazygit: undefined });
+  const off = why({ ...changed, hunk: false, lazygit: false });
+  assert.match(off.diff, /hunk isn't installed/);
+  assert.equal(off["diff-tab"], off.diff);
+  assert.match(off.lazygit, /lazygit isn't installed/);
+  assert.equal(menuHeight(menuItems(changed, true)), 28 * 11 + 9 * 3 + 10);
+});
+
+test("Space: in Changed a file's diff (with Shift in a tab), elsewhere the floating window; a folder opens", () => {
+  const f = { rel: "a.ts", dir: false }, no = () => false, yes = () => true;
+  assert.equal(spaceAction(f, "changed", false, no), "diff");
+  assert.equal(spaceAction(f, "changed", true, no), "diffTab");
+  assert.equal(spaceAction({ ...f, gone: true }, "changed", false, no), "diff", "a deleted file's diff");
+  assert.equal(spaceAction(f, "changed", false, yes), "diff", "never the floating window in Changed");
+  assert.equal(spaceAction(f, "all", false, no), "openFloat");
+  assert.equal(spaceAction(f, "all", true, no), "openFloat");
+  assert.equal(spaceAction(f, "all", false, yes), "closeFloat");
+  assert.equal(spaceAction({ ...f, gone: true }, "all", false, no), "activate");
+  assert.equal(spaceAction({ rel: "src", dir: true }, "changed", false, no), "activate");
+  assert.equal(spaceAction({ rel: "src", dir: true }, "all", false, no), "activate");
 });
 
 test("Reveal is \"Reveal in Finder\" on macOS, else \"Show in folder\"", () => {

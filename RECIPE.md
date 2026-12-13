@@ -417,20 +417,33 @@ on macOS, and can be dragged between 44 and 480px). Top to bottom:
   preview tab shows, the tree keeps the terminal's folder. **Keys**, once
   the panel has the keyboard: ↑ ↓ select, PgUp PgDn Home End jump, → opens
   or steps into a folder, ← closes it or goes to its parent, Space toggles
-  the floating preview, Enter opens the preview tab (both toggle a folder),
+  the floating preview (in Changed: shows the file's diff, see Diff pane),
+  Enter opens the preview tab (both toggle a folder),
   `/` goes to search, Esc closes the floating preview, leaves the panel's
   own preview or clears the search; in the field ↑ ↓ move the selection
   and Enter acts on it (on a folder: shows it, search cleared).
 - **Right-click** a row (or Menu key, Shift-F10, the `menu` command; ↑ ↓
   Home End pick, Enter runs, Esc or ← closes): Quick look, Open in tab,
   Preview in panel, Open with default app, Reveal in Finder ("Show in
-  folder" elsewhere) / Copy relative path, Copy absolute path / Send @path
+  folder" elsewhere) / in a repo: Show diff, Show diff in tab (a changed
+  file), Open lazygit / Copy relative path, Copy absolute path / Send @path
   to agent. Send types `@path ` into the shown tab's agent (the focused
   pane's, else the tab's focused or first agent), relative to its folder,
   focuses it, and after 600ms puts the clipboard back if it still holds
   the path (text only); with no agent: "No agent in this tab". On another
   machine Open and Reveal are left out; for a deleted file all but the
   copy and send items.
+- **Diff pane** (in a repo; needs `hunk`): the working tree's diff in
+  `hunk diff --watch`, so files an agent changes show up as it writes. In
+  Changed, Space on a file (a deleted one too) opens it right of the focused
+  pane, or steers the tab's diff pane to that file when there is one
+  (`hunk session navigate`); the panel keeps the keyboard. Shift-Space and
+  "Show diff in tab" use a tab instead (one already there comes to the
+  front). Beside the search: a button for the pane without a file, and one
+  for `lazygit` in a tab (its pane comes to the front when it runs). `q`
+  closes the pane; a tab keeps Herdr's shell. A missing tool dims its
+  entries and says how to install it. Commands: `roundup-files.diff`,
+  `diff-tab`, `diff:<path>`, `diff-tab:<path>`, `lazygit`.
 - **Floating preview:** the preview tab's view in a window over the layout,
   60% × 75% of the window, centered the first time, then where it was
   dropped. Its header drags it. Beside ⋯: Open in tab (then the window

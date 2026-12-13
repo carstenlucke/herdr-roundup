@@ -107,7 +107,11 @@ export function closeTab(id) {
 // pane's tab; Herdr 0.1.17), or "". roundup-pane's header shows it.
 export const givenName = (p) => p.name ?? "";
 
-export const fallbackName = (p) => ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
+// A program that set no title has its terminal's address as one ("t2"): that names nothing,
+// the program does (hunk, lazygit).
+const ownTitle = (p) => (p.title && p.title !== String(p.terminal ?? "").split("/").pop() ? p.title : "");
+
+export const fallbackName = (p) => ((p.program?.agent || p.program?.shell) && p.program.name) || ownTitle(p) || p.program?.name || "shell";
 
 // Its given name, else the program's.
 export const paneName = (p) => givenName(p) || fallbackName(p);

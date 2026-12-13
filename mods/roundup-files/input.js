@@ -3,16 +3,25 @@
 // asks for. Pure, so tests/input.test.mjs runs it in node: the platform (`mac`) and the
 // list's measured height come in as parameters.
 
+import { TOOLS } from "./diff.js";
+
 export const ROW = 26;
 
-// The context menu's entries for one path, in groups. `local`: on this computer.
+// The context menu's entries for one path, in groups: [id, label], and as a third part why the
+// entry can't run here (it shows dimmed, and says so when picked). `local`: on this computer.
+// `changed`: git has a change for the file, a deleted one too. `repo`: the folder is in a git
+// repo. `hunk`, `lazygit`: false when the machine was asked and doesn't have the tool.
 export function menuItems(m, mac) {
+  const off = (tool) => (m[tool] === false ? TOOLS[tool].missing : undefined);
   return [
     [!m.dir && !m.gone && ["float", "Quick look"],
       !m.dir && !m.gone && ["tab", "Open in tab"],
       !m.dir && !m.gone && ["preview", "Preview in panel"],
       m.local && !m.dir && !m.gone && ["open", "Open with default app"],
       m.local && !m.gone && ["reveal", mac ? "Reveal in Finder" : "Show in folder"]],
+    [m.repo && m.changed && !m.dir && ["diff", "Show diff", off("hunk")],
+      m.repo && m.changed && !m.dir && ["diff-tab", "Show diff in tab", off("hunk")],
+      m.repo && ["lazygit", "Open lazygit", off("lazygit")]],
     [["copy-rel", "Copy relative path"], ["copy-abs", "Copy absolute path"]],
     [["send", "Send @path to agent"]],
   ].map((g) => g.filter(Boolean)).filter((g) => g.length);
@@ -67,6 +76,16 @@ export function clickAction(r, n, tab, floats) {
   if (n === 2 && tab) return floats(r.rel) ? ["closeFloat", "openPreview"] : ["openPreview"];
   if (n === 2) return floats(r.rel) ? [] : ["openFloat"];
   return [];
+}
+
+// What Space does on row r, `shift` held or not: a folder opens or closes; in Changed a file's
+// diff shows in the diff pane ("diff"; with Shift in a tab, "diffTab"), a deleted file's too;
+// elsewhere a file's floating window opens or closes, and a deleted file only says it is gone.
+export function spaceAction(r, view, shift, floats) {
+  if (r.dir) return "activate";
+  if (view === "changed") return shift ? "diffTab" : "diff";
+  if (r.gone) return "activate";
+  return floats(r.rel) ? "closeFloat" : "openFloat";
 }
 
 // The path a script command (`tab:<rel>`, `float:<rel>`) names, or null: one relative to the
