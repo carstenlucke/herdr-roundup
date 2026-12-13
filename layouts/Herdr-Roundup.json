@@ -7,6 +7,32 @@
   "version": "0.12.0",
   "preview": "layouts/Herdr-Roundup.svg",
   "terminal_menu": "roundup-pane",
+  "options": {
+    "diff_tool": {
+      "kind": "choice",
+      "label": "Diff tool",
+      "description": "Shows a file's changes from the Files panel. Automatic takes the first one installed: hunk, delta, lazygit.",
+      "default": "auto",
+      "choices": [
+        {
+          "value": "auto",
+          "label": "Automatic"
+        },
+        {
+          "value": "hunk",
+          "label": "hunk"
+        },
+        {
+          "value": "delta",
+          "label": "delta"
+        },
+        {
+          "value": "lazygit",
+          "label": "lazygit"
+        }
+      ]
+    }
+  },
   "type": "row",
   "titlebar": "none",
   "traffic_lights": [

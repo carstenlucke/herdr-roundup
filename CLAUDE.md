@@ -31,7 +31,7 @@ A Herdr App layout, cloned from Herdr's `main` (0.1.18; since 0.1.19 Herdr's `ma
 ## Limits found so far
 
 - `<mod>.<command>` reaches only shown copies of a mod; a mod runs only where a layout places it.
-- Mods can't add entries to Settings (cmd-,). The command palette (cmd-shift-p) takes entries from `"palette"` in a mod's `mod.json` since Herdr 0.1.18; no mod here has any yet.
+- Mods can't add entries to Settings (cmd-,). A layout can since Herdr 0.1.19: root `options` (a switch, or a choice of two to six fixed values) show in the layout's card under Settings > Look, and mods read them with `layoutOptions()`. Herdr 0.1.17 and 0.1.18 don't export it: read it through `import * as host from "herdr"` (`diffChoice` in `roundup-files/main.js`). The command palette (cmd-shift-p) takes entries from `"palette"` in a mod's `mod.json` since Herdr 0.1.18; no mod here has any yet.
 - Mods can't import from another mod's folder: shared code is copied into each mod.
 - `watchFolder()` returns a `FolderWatch` (Herdr 0.1.16): keep it and `cancel()` it when the folder is no longer shown, or it waits until that folder's next change. A cancelled or reclaimed watch answers with `[]`. At most 64 folders have a pending watch, and Herdr shares a folder's between mods.
 - A popup overlay is a copy of its mod that ends when it closes, timers and tasks included: work that must outlive it runs in the copy that stays.
@@ -45,5 +45,6 @@ A Herdr App layout, cloned from Herdr's `main` (0.1.18; since 0.1.19 Herdr's `ma
 - A mod copy in a tab not shown doesn't render, but its timers run: what it must notice there (its tab coming back, a status change) it learns from a timer, not from `render()` (`roundup-pane/main.js`, `see()`).
 - herdr.dev's gallery skips a layout whose `RECIPE.md` is 64 KB or larger, with no notice but a warning in `https://assets.herdr.dev/layouts/index.json`. Keep it well below (LAY-23); new detail goes into the code's comments, not the recipe.
 - `herdr-app check` runs `init()` for real: guard `hc`, `exec` and writes there with `checking()` (`roundup-spaces`, `refreshMachines`). Its warning about stranded timers and tasks comes for Herdr's own mods too, and it is true for the installed mod's running copies: an `exec` pending then is never answered, so nothing may wait on one without a limit (`probe` in `roundup-files/diff.js`).
+- `run()` returns nothing: a pane a command opened is found by comparing `panes()` before and after. A closed pane gives its room to the pane before it, so a run that replaces another trades places with it first (`replacePane` in `roundup-files/main.js`).
 - A name given with `pane.rename` belongs to the pane, not the terminal: a terminal sent back to its parent and kept again starts unnamed.
 - Mods don't get the split arrangement (`panes()` has no geometry). It is only in each machine's core document `herdr-app` (`doc.get` over `hc connect`), opaque JSON whose form can change with herdr-core: read it defensively, with a fallback (`mods/roundup-spaces/pane-map.js`).

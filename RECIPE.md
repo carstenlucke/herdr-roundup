@@ -435,17 +435,28 @@ on macOS, and can be dragged between 44 and 480px). Top to bottom:
   the path (text only); with no agent: "No agent in this tab". On another
   machine Open and Reveal are left out; for a deleted file all but the
   copy and send items.
-- **Diff pane** (in a repo; needs `hunk`): the working tree's diff in
-  `hunk diff --watch`, so files an agent changes show up as it writes. In
-  Changed, Space on a file (a deleted one too) opens it right of the focused
-  pane, or steers the tab's diff pane to that file when there is one
-  (`hunk session navigate`); the panel keeps the keyboard. Shift-Space and
-  "Show diff in tab" use a tab instead (one already there comes to the
-  front). Beside the search: a button for the pane without a file, and one
-  for `lazygit` in a tab (its pane comes to the front when it runs). `q`
-  closes the pane; a tab keeps Herdr's shell. A missing tool dims its
-  entries and says how to install it. Commands: `roundup-files.diff`,
-  `diff-tab`, `diff:<path>`, `diff-tab:<path>`, `lazygit`.
+- **Diff pane** (in a repo): the working tree's changes in a terminal
+  program, chosen as "Diff tool" in the layout's card in Settings > Look
+  (the layout's option `diff_tool`; Herdr before 0.1.19: Automatic).
+  Automatic takes the first one the machine has; a chosen one that is
+  missing is replaced the same way, and a toast says so and how to install
+  it. Roundup installs none. In Changed, Space on a file (a deleted one too)
+  opens the pane right of the focused one; the panel keeps the keyboard.
+  With a pane already in the tab:
+  - `hunk` (`hunk diff --watch`): follows the working tree, and is told the
+    file (`hunk session navigate`).
+  - `delta` (`git diff HEAD` with delta as pager, an untracked file against
+    nothing): one run per file, not live; the new run takes the old pane's
+    place and width.
+  - `lazygit`: refreshes by itself; the file is picked there.
+
+  Shift-Space and "Show diff in tab" use a tab instead (one already there
+  comes to the front). Beside the search: a button for the pane without a
+  file, and one for `lazygit` in a tab (its pane comes to the front when it
+  runs). `q` closes the pane; a tab keeps Herdr's shell. A tool is one file
+  in `mods/roundup-files/diff/`, whose `registry.js` describes what it must
+  answer. Commands: `roundup-files.diff`, `diff-tab`, `diff:<path>`,
+  `diff-tab:<path>`, `lazygit`.
 - **Floating preview:** the preview tab's view in a window over the layout,
   60% × 75% of the window, centered the first time, then where it was
   dropped. Its header drags it. Beside ⋯: Open in tab (then the window

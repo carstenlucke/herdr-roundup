@@ -1,22 +1,20 @@
-// The diff pane and lazygit: which review tools a machine has, where a diff opens (a pane of
-// `hunk diff --watch` beside the focused one, kept and steered to the file asked for, or a tab
-// of its own), and hunk's commands for a live session. No Herdr imports: main.js passes exec,
-// panes and run in, so tests/diff.test.mjs runs it in node.
+// The diff pane and the git client: which review tools a machine has, and where a diff opens (a
+// pane beside the focused one, kept, and told or replaced for the file asked for, or a tab of
+// its own). The tools themselves are diff/<tool>.js, listed in diff/registry.js. No Herdr
+// imports: main.js passes exec, panes and run in, so tests/diff.test.mjs runs it in node.
 
-// How long a pane just opened gets to register its session, and a file just changed to
-// show up in a watching one.
+export { TOOLS, AUTO, byId, withRole, choose } from "./diff/registry.js";
+export { sessionIds, navigateArgs, steer, sessionsNow } from "./diff/hunk.js";
+
+// How long a pane just opened gets to answer (hunk: to register its session), and a file just
+// changed to show up in a watching one.
 export const FRESH_WAIT = 6000, SHOWN_WAIT = 2000;
-
-export const TOOLS = {
-  hunk: { name: "hunk", missing: "hunk isn't installed here", how: "npm i -g hunkdiff, brew install hunk, or see hunk.dev" },
-  lazygit: { name: "lazygit", missing: "lazygit isn't installed here", how: "brew install lazygit, or see github.com/jesseduffield/lazygit" },
-};
 
 const trim = (p) => String(p ?? "").replace(/[\\/]+$/, "");
 const key = (on, tool) => `${on ?? ""}\n${tool}`;
 
 // ── which tools a machine has ────────────────────────────────────────────────────────────
-// true, false, or undefined: not asked yet.
+// true, false, or undefined: not asked yet. `tool`: the program's name (a tool's `bin`).
 export const installed = (cache, on, tool) => cache.get(key(on, tool))?.ok;
 
 // How long `--version` may take, and how long a question without an answer is believed.
@@ -26,7 +24,7 @@ const waiting = (e, now) => Boolean(e?.pending) && now - e.since < PROBE_TRUST;
 // Whether the machine still has to be asked: never asked, or asked and left without an answer.
 export const unasked = (cache, on, tool, now = Date.now()) => { const e = cache.get(key(on, tool)); return !e || (e.ok === undefined && !waiting(e, now)); };
 
-// Asks the machine (`<tool> --version` ran and ended with 0); a second call while one runs gets
+// Asks the machine (`<bin> --version` ran and ended with 0); a second call while one runs gets
 // the same answer. exec rejects where the program can't start: not installed. main.js asks when
 // a repo first shows on a machine, and again when a tool that was missing is used.
 // An exec can stay without an answer for good (`herdr-app check` on the installed mod strands
@@ -48,8 +46,17 @@ export const repoFile = (prefix, rel) => `${prefix ?? ""}${rel}`.replace(/\\/g, 
 // The machine a pane id names ("vps/p3"), null for this computer.
 export const machineOf = (id) => (String(id ?? "").includes("/") ? String(id).split("/")[0] : null);
 
-// Whether pane p runs `tool` now: Herdr's program table has it by key, or shows the process's name.
-export const runs = (p, tool) => Boolean(p?.terminal) && [p.program?.key, p.program?.name].some((v) => String(v ?? "").toLowerCase() === tool);
+// Whether pane p shows `tool` now: Herdr names the running program as the tool does (also one
+// someone started from a shell), or the pane's terminal was started as Roundup starts the tool
+// and still runs it (a tab's program runs in a shell, which is what is left when it ended).
+// `argv`: the terminal's, from terminals().
+const lower = (v) => String(v ?? "").toLowerCase();
+export const shows = (p, argv, tool) => Boolean(p?.terminal) && (
+  [p.program?.key, p.program?.name].some((v) => tool.programs.includes(lower(v)))
+  || (!p.program?.shell && Array.isArray(argv) && tool.mine(argv)));
+
+// terminals() as a lookup: a terminal's address → its argv.
+export const argvs = (terminals) => new Map((terminals ?? []).map((t) => [t.address, t.argv]));
 
 // Whether cwd is one of `tops` or below one: the repo's top as git names it, and as the panel
 // reached it (through a link, /tmp), which is how a pane's folder is written.
@@ -67,72 +74,40 @@ export function logicalTop(root, prefix) {
 }
 
 // The panes of `tool` for this repo on this machine: the one in the shown tab, one in another.
-export function toolPanes(panes, { tool, tab, on, tops }) {
-  const mine = panes.filter((p) => runs(p, tool) && machineOf(p.pane) === (on ?? null) && inRepo(p.cwd, tops));
+export function toolPanes(panes, argv, { tool, tab, on, tops }) {
+  const mine = panes.filter((p) => shows(p, argv.get(p.terminal), tool) && machineOf(p.pane) === (on ?? null) && inRepo(p.cwd, tops));
   return { here: mine.find((p) => p.tab === tab) ?? null, other: mine.find((p) => p.tab !== tab) ?? null };
 }
 
 // ── what showing a diff does ─────────────────────────────────────────────────────────────
-// place "right": the repo's hunk pane in the shown tab stays where it is and is steered (the
-// panel keeps the keyboard); without one, a pane opens right of `pane`, the focused one.
-// place "tab": the repo's hunk pane in another tab comes to the front; without one, a new tab.
-// --watch: hunk follows the working tree, new files included.
+// place "right": the repo's pane of `tool` in the shown tab; without one, a pane opens right of
+// `pane`, the focused one. place "tab": the repo's pane in another tab; without one, a new tab.
+// A pane there is kept (`reuse`; the panel keeps the keyboard, a tab comes to the front) and
+// the tool is told the file afterwards, unless the tool needs a run of its own per file (file
+// "argv"): then the new run opens beside the old pane, which is closed (`replace`), so it
+// takes its place wherever the person put it.
 // A pane split with argv runs the program itself and closes when it ends (q); a tab's program
 // runs in Herdr's shell launcher, which leaves a shell in the tab afterwards. The tab gets no
 // name: the tab bar then names it by what runs in it, the shell again after the program ended.
-export function diffPlan({ place, panes, tab, pane, on, tops, top }) {
-  const { here, other } = toolPanes(panes, { tool: "hunk", tab, on, tops });
-  const argv = ["hunk", "diff", "--watch"];
-  if (place === "tab") return other ? { reuse: other.pane, focus: true } : { open: ["terminal.open", { argv, folder: top, place: "tab" }] };
-  if (here) return { reuse: here.pane, focus: false };
+export function diffPlan({ tool, place, panes, argv, tab, pane, on, tops, top, file = null, untracked = false }) {
+  const { here, other } = toolPanes(panes, argv, { tool, tab, on, tops });
+  const shown = place === "tab" ? other : here, focus = place === "tab";
+  const run = tool.argv({ top, file: tool.file === "argv" ? file : null, untracked });
+  if (shown && tool.file !== "argv") return { reuse: shown.pane, focus };
+  if (shown) return { replace: shown, focus, open: ["pane.split", { direction: "right", pane: shown.pane, argv: run }] };
+  if (place === "tab") return { open: ["terminal.open", { argv: run, folder: top, place: "tab" }] };
   // The split starts in the focused pane's folder, inside the repo: that is where the panel is.
-  return { open: pane ? ["pane.split", { direction: "right", pane, argv }] : ["terminal.open", { argv, folder: top, place: "right" }] };
+  return { open: pane ? ["pane.split", { direction: "right", pane, argv: run }] : ["terminal.open", { argv: run, folder: top, place: "right" }] };
 }
 
-// lazygit: the repo's pane comes to the front, wherever it is; without one, a tab of its own.
-export function gitPlan({ panes, tab, on, tops, top }) {
-  const { here, other } = toolPanes(panes, { tool: "lazygit", tab, on, tops });
+// The git client: the repo's pane comes to the front, wherever it is; without one, a tab of its own.
+export function gitPlan({ tool, panes, argv, tab, on, tops, top }) {
+  const { here, other } = toolPanes(panes, argv, { tool, tab, on, tops });
   const shown = here ?? other;
-  return shown ? { reuse: shown.pane, focus: true } : { open: ["terminal.open", { argv: ["lazygit"], folder: top, place: "tab" }] };
+  return shown ? { reuse: shown.pane, focus: true } : { open: ["terminal.open", { argv: tool.argv({ top }), folder: top, place: "tab" }] };
 }
 
-// ── hunk's live sessions ─────────────────────────────────────────────────────────────────
-// The ids of the sessions `hunk session list --json` names for the repo. Anything else it
-// printed (no daemon, an older hunk's form) is no session.
-export function sessionIds(stdout, tops) {
-  let list;
-  try { list = JSON.parse(stdout)?.sessions; } catch { return []; }
-  if (!Array.isArray(list)) return [];
-  const want = tops.map(trim).filter(Boolean);
-  return list.filter((s) => s && typeof s.sessionId === "string" && want.includes(trim(s.repoRoot))).map((s) => s.sessionId);
-}
-
-export const navigateArgs = (id, file) => ["session", "navigate", id, "--file", file, "--hunk", "1", "--json"];
-
-// Steers the repo's sessions to `file`: "shown" when one went there, "missing" when none of
-// them lists the file, "none" without a session. `before`: the ids known before a pane was
-// opened; then only a new one counts. `wait` ms: for a session to register, or a watching one
-// to take the file in. Every session of the repo is steered: which pane each one is in isn't
-// known here.
-export async function steer({ exec, sleep, on, tops, file, before = null, wait = 0, now = Date.now }) {
-  const until = now() + wait;
-  for (;;) {
-    const r = await exec("hunk", ["session", "list", "--json"], { on, timeout: 5000 }).catch(() => null);
-    let ids = r?.code === 0 ? sessionIds(r.stdout, tops) : [];
-    if (before) ids = ids.filter((id) => !before.has(id));
-    let state = "none";
-    if (ids.length) {
-      const went = await Promise.all(ids.map((id) => exec("hunk", navigateArgs(id, file), { on, timeout: 5000 }).then((x) => x.code === 0, () => false)));
-      if (went.some(Boolean)) return "shown";
-      state = "missing";
-    }
-    if (now() >= until) return state;
-    await sleep(300);
-  }
-}
-
-// The session ids the repo has now (for `before`).
-export async function sessionsNow({ exec, on, tops }) {
-  const r = await exec("hunk", ["session", "list", "--json"], { on, timeout: 5000 }).catch(() => null);
-  return new Set(r?.code === 0 ? sessionIds(r.stdout, tops) : []);
+// The pane a replacing run got: the tool's in that tab which wasn't there before.
+export function newPane(panes, argv, { tool, tab, before }) {
+  return panes.find((p) => p.tab === tab && !before.has(p.pane) && shows(p, argv.get(p.terminal), tool))?.pane ?? null;
 }

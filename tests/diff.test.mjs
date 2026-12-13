@@ -1,14 +1,23 @@
 // node --test 'tests/*.test.mjs' (Node 22.15 or later: it loads the mods' files as ES modules without a package.json).
-// roundup-files' diff pane and lazygit: which tool a machine has, which pane is reused, what opens,
-// and how a live hunk session is steered.
+// roundup-files' diff pane and lazygit: the tools (diff/registry.js) and which one is chosen, which
+// tool a machine has, which pane is reused or replaced, what opens, and how a live hunk session
+// is steered.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
-  TOOLS, FRESH_WAIT, SHOWN_WAIT, PROBE_TRUST, installed, probe, unasked, repoFile, machineOf, runs, inRepo, logicalTop, toolPanes, diffPlan, gitPlan, sessionIds, navigateArgs, steer, sessionsNow,
+  TOOLS, AUTO, byId, withRole, choose, FRESH_WAIT, SHOWN_WAIT, PROBE_TRUST, installed, probe, unasked, repoFile, machineOf, shows, argvs, inRepo, logicalTop, toolPanes, diffPlan, gitPlan, newPane,
+  sessionIds, navigateArgs, steer, sessionsNow,
 } from "../mods/roundup-files/diff.js";
 
-const pane = (id, tab, cwd, program, terminal = "t1") => ({ pane: id, tab, cwd, terminal, program: { key: program, name: program } });
+// A pane whose terminal is named after it ("p2" → "t-p2"), so argv can be given per pane.
+const pane = (id, tab, cwd, program, shell = false) => ({ pane: id, tab, cwd, terminal: `t-${id}`, program: { key: program, name: program, shell } });
 const TOP = "/code/atlas";
+const NONE = new Map();
+const HUNK = byId("hunk"), DELTA = byId("delta"), LAZYGIT = byId("lazygit");
+const deltaArgv = (file, untracked) => DELTA.argv({ top: TOP, file, untracked });
+// As Herdr's shell launcher wraps a tab's program.
+const inShell = (argv) => ["/bin/zsh", "-lic", '"$@"; exec "$0" -li', "/bin/zsh", ...argv];
 
 test("probe: a tool is installed when its --version ends with 0, and not when it can't start", async () => {
   const cache = new Map(), calls = [];
@@ -51,8 +60,53 @@ test("probe: a question left without an answer doesn't hold a click, and is aske
   assert.equal(await probe(exec, c2, null, "hunk", { now: PROBE_TRUST }), true, "without a click: after its time");
 });
 
-test("every tool says what is missing and how to get it", () => {
-  for (const t of Object.values(TOOLS)) assert.ok(t.missing && t.how && t.name);
+test("registry: every tool answers the whole interface", () => {
+  for (const t of TOOLS) {
+    for (const k of ["id", "name", "bin", "missing", "how"]) assert.ok(typeof t[k] === "string" && t[k], `${t.id}.${k}`);
+    assert.ok(t.roles.length && t.roles.every((r) => r === "diff" || r === "git"), `${t.id}.roles`);
+    assert.ok(Array.isArray(t.programs) && t.programs.every((x) => x === x.toLowerCase()), `${t.id}.programs`);
+    assert.ok(["steer", "argv", null].includes(t.file), `${t.id}.file`);
+    assert.equal(typeof t.live, "boolean");
+    const run = t.argv({ top: TOP, file: null, untracked: false });
+    assert.ok(Array.isArray(run) && run.length && run.every((a) => typeof a === "string"), `${t.id}.argv`);
+    assert.equal(t.mine(run), true, `${t.id} knows the run it starts`);
+    assert.equal(t.mine(inShell(run)), true, `${t.id} knows it in a tab's shell`);
+    assert.equal(t.mine(["zsh", "-li"]), false);
+    assert.equal(typeof t.steer === "function", t.file === "steer", `${t.id}: steer goes with file "steer"`);
+  }
+  assert.equal(new Set(TOOLS.map((t) => t.id)).size, TOOLS.length);
+  assert.deepEqual(TOOLS.filter((t) => TOOLS.some((o) => o !== t && o.mine(t.argv({ top: TOP })))).map((t) => t.id), [], "no tool takes another's run for its own");
+  assert.deepEqual(withRole("git").map((t) => t.id), ["lazygit"]);
+});
+
+test("registry: the layout's Diff tool offers Automatic and every diff tool, in Automatic's order", () => {
+  const opt = JSON.parse(readFileSync(new URL("../layouts/Herdr-Roundup.json", import.meta.url), "utf8")).options.diff_tool;
+  assert.equal(opt.kind, "choice");
+  assert.equal(opt.default, AUTO);
+  assert.deepEqual(opt.choices.map((c) => c.value), [AUTO, ...withRole("diff").map((t) => t.id)]);
+  assert.deepEqual(opt.choices.slice(1).map((c) => c.label), withRole("diff").map((t) => t.name));
+  assert.ok(opt.choices.length <= 6, "Herdr takes six choices at most");
+  for (const t of withRole("diff")) assert.ok(opt.description.includes(t.name));
+});
+
+test("choose: the chosen tool where the machine has it, else the first it has, and Automatic the first", () => {
+  const has = (...ids) => (t) => ids.includes(t.id);
+  assert.equal(choose(AUTO, has("hunk", "delta", "lazygit")).tool, HUNK);
+  assert.equal(choose(AUTO, has("delta", "lazygit")).tool, DELTA);
+  assert.equal(choose(undefined, has("lazygit")).tool, LAZYGIT, "no option (Herdr before 0.1.19) is Automatic");
+  assert.deepEqual(choose("delta", has("hunk", "delta")), { tool: DELTA, want: DELTA, instead: null });
+  assert.deepEqual(choose("delta", has("hunk", "lazygit")), { tool: HUNK, want: DELTA, instead: DELTA }, "another stands in, and the caller can say so");
+  assert.deepEqual(choose("delta", has()), { tool: null, want: DELTA, instead: null });
+  assert.deepEqual(choose("nope", has("lazygit")), { tool: LAZYGIT, want: null, instead: null }, "an outdated value is Automatic");
+  assert.equal(choose(AUTO, () => undefined).tool, null, "not asked yet: none is known to be there");
+});
+
+test("delta: one run per file against HEAD, an untracked file against nothing, paths from the repo's top", () => {
+  const head = ["git", "--literal-pathspecs", "-C", TOP, "-c", 'core.pager=delta --paging=always --pager="less -R -+F -+X"', "diff"];
+  assert.deepEqual(deltaArgv(null), [...head, "HEAD"]);
+  assert.deepEqual(deltaArgv("src/a*.ts", false), [...head, "HEAD", "--", "src/a*.ts"]);
+  assert.deepEqual(deltaArgv("new.txt", true), [...head, "--no-index", "--", "/dev/null", "new.txt"]);
+  assert.equal(DELTA.mine(["git", "diff", "HEAD"]), false, "a git diff of someone's own");
 });
 
 test("repoFile: git's prefix and the panel's path, with /", () => {
@@ -62,13 +116,18 @@ test("repoFile: git's prefix and the panel's path, with /", () => {
   assert.equal(repoFile(undefined, "a.ts"), "a.ts");
 });
 
-test("machineOf, runs and inRepo", () => {
+test("machineOf, shows and inRepo", () => {
   assert.equal(machineOf("p3"), null);
   assert.equal(machineOf("vps/p3"), "vps");
-  assert.equal(runs(pane("p1", "t", TOP, "hunk"), "hunk"), true);
-  assert.equal(runs({ pane: "p1", terminal: "t1", program: { key: "program", name: "Hunk" } }, "hunk"), true, "an unlisted program goes by its process name");
-  assert.equal(runs(pane("p1", "t", TOP, "shell"), "hunk"), false);
-  assert.equal(runs({ pane: "p1", terminal: null, mod: "roundup-preview", program: { key: "hunk" } }, "hunk"), false, "a mod pane runs nothing");
+  assert.equal(shows(pane("p1", "t", TOP, "hunk"), undefined, HUNK), true);
+  assert.equal(shows({ pane: "p1", terminal: "t1", program: { key: "program", name: "Hunk" } }, undefined, HUNK), true, "an unlisted program goes by its process name");
+  assert.equal(shows(pane("p1", "t", TOP, "shell", true), ["zsh"], HUNK), false);
+  assert.equal(shows({ pane: "p1", terminal: null, mod: "roundup-preview", program: { key: "hunk" } }, undefined, HUNK), false, "a mod pane runs nothing");
+  assert.equal(shows(pane("p1", "t", TOP, "git"), deltaArgv("a.ts"), DELTA), true, "delta runs as git: its pane goes by how it was started");
+  assert.equal(shows(pane("p1", "t", TOP, "git"), inShell(deltaArgv(null)), DELTA), true, "in a tab, behind Herdr's shell");
+  assert.equal(shows(pane("p1", "t", TOP, "zsh", true), inShell(deltaArgv(null)), DELTA), false, "the tab's shell, left after delta ended");
+  assert.equal(shows(pane("p1", "t", TOP, "git"), ["git", "log"], DELTA), false);
+  assert.deepEqual([...argvs([{ address: "t1", argv: ["hunk"] }, { address: "vps/t2", argv: ["zsh"] }])], [["t1", ["hunk"]], ["vps/t2", ["zsh"]]]);
   assert.equal(inRepo(TOP, [TOP]), true);
   assert.equal(inRepo(`${TOP}/`, [TOP]), true, "a pane's folder may end with /");
   assert.equal(inRepo(`${TOP}/src`, [TOP]), true);
@@ -86,28 +145,54 @@ test("logicalTop: the panel's folder without git's prefix", () => {
 
 test("toolPanes: the repo's pane in the shown tab and one in another, on this machine only", () => {
   const panes = [pane("p1", "a", TOP, "claude"), pane("p2", "a", TOP, "hunk"), pane("p3", "b", `${TOP}/src`, "hunk"), pane("p4", "b", "/code/other", "hunk"), pane("vps/p5", "c", TOP, "hunk")];
-  assert.deepEqual(toolPanes(panes, { tool: "hunk", tab: "a", on: null, tops: [TOP] }), { here: panes[1], other: panes[2] });
-  assert.deepEqual(toolPanes(panes, { tool: "hunk", tab: "c", on: "vps", tops: [TOP] }), { here: panes[4], other: null });
-  assert.deepEqual(toolPanes(panes, { tool: "lazygit", tab: "a", on: null, tops: [TOP] }), { here: null, other: null });
+  assert.deepEqual(toolPanes(panes, NONE, { tool: HUNK, tab: "a", on: null, tops: [TOP] }), { here: panes[1], other: panes[2] });
+  assert.deepEqual(toolPanes(panes, NONE, { tool: HUNK, tab: "c", on: "vps", tops: [TOP] }), { here: panes[4], other: null });
+  assert.deepEqual(toolPanes(panes, NONE, { tool: LAZYGIT, tab: "a", on: null, tops: [TOP] }), { here: null, other: null });
 });
 
 test("diffPlan right: the tab's diff pane is kept and not focused; without one, a pane opens right of the focused one", () => {
-  const base = { place: "right", tab: "a", pane: "p1", on: null, tops: [TOP], top: TOP };
+  const base = { tool: HUNK, argv: NONE, place: "right", tab: "a", pane: "p1", on: null, tops: [TOP], top: TOP };
   assert.deepEqual(diffPlan({ ...base, panes: [pane("p1", "a", TOP, "claude"), pane("p2", "a", TOP, "hunk")] }), { reuse: "p2", focus: false });
+  assert.deepEqual(diffPlan({ ...base, file: "src/a.ts", panes: [pane("p1", "a", TOP, "claude"), pane("p2", "a", TOP, "hunk")] }), { reuse: "p2", focus: false }, "the file is told afterwards, not run");
   const opened = diffPlan({ ...base, panes: [pane("p1", "a", TOP, "claude"), pane("p3", "b", TOP, "hunk")] });
   assert.deepEqual(opened, { open: ["pane.split", { direction: "right", pane: "p1", argv: ["hunk", "diff", "--watch"] }] }, "a diff pane in another tab doesn't count");
   assert.deepEqual(diffPlan({ ...base, pane: null, panes: [] }).open, ["terminal.open", { argv: ["hunk", "diff", "--watch"], folder: TOP, place: "right" }]);
 });
 
 test("diffPlan tab: a diff pane in another tab comes to the front; else a new tab in the repo's top", () => {
-  const base = { place: "tab", tab: "a", pane: "p1", on: null, tops: [TOP], top: TOP };
+  const base = { tool: HUNK, argv: NONE, place: "tab", tab: "a", pane: "p1", on: null, tops: [TOP], top: TOP };
   assert.deepEqual(diffPlan({ ...base, panes: [pane("p2", "a", TOP, "hunk"), pane("p3", "b", TOP, "hunk")] }), { reuse: "p3", focus: true });
   assert.deepEqual(diffPlan({ ...base, panes: [pane("p2", "a", TOP, "hunk")] }), { open: ["terminal.open", { argv: ["hunk", "diff", "--watch"], folder: TOP, place: "tab" }] },
     "the pane beside the agent stays; the tab was asked for");
 });
 
+test("diffPlan with a tool that runs per file (delta): the pane showing the last file is replaced where it is", () => {
+  const agent = pane("p1", "a", TOP, "claude"), old = pane("p2", "a", TOP, "git"), far = pane("p3", "b", TOP, "git");
+  const argv = new Map([["t-p2", deltaArgv("a.ts")], ["t-p3", inShell(deltaArgv(null))]]);
+  const base = { tool: DELTA, argv, place: "right", tab: "a", pane: "p1", on: null, tops: [TOP], top: TOP, file: "src/b.ts" };
+  assert.deepEqual(diffPlan({ ...base, panes: [agent, old] }), { replace: old, focus: false, open: ["pane.split", { direction: "right", pane: "p2", argv: deltaArgv("src/b.ts") }] });
+  assert.deepEqual(diffPlan({ ...base, panes: [agent] }).open, ["pane.split", { direction: "right", pane: "p1", argv: deltaArgv("src/b.ts") }], "the first one opens beside the focused pane");
+  assert.deepEqual(diffPlan({ ...base, untracked: true, panes: [agent] }).open[1].argv, deltaArgv("src/b.ts", true));
+  assert.deepEqual(diffPlan({ ...base, file: null, panes: [agent, old] }).open[1].argv, deltaArgv(null), "the whole repo replaces a file's run too");
+  assert.deepEqual(diffPlan({ ...base, place: "tab", panes: [agent, old, far] }), { replace: far, focus: true, open: ["pane.split", { direction: "right", pane: "p3", argv: deltaArgv("src/b.ts") }] });
+  assert.deepEqual(diffPlan({ ...base, place: "tab", panes: [agent, old] }), { open: ["terminal.open", { argv: deltaArgv("src/b.ts"), folder: TOP, place: "tab" }] });
+});
+
+test("diffPlan with a tool that takes no file (lazygit): its pane opens or stays, whatever file was asked for", () => {
+  const base = { tool: LAZYGIT, argv: NONE, place: "right", tab: "a", pane: "p1", on: null, tops: [TOP], top: TOP, file: "src/b.ts" };
+  assert.deepEqual(diffPlan({ ...base, panes: [pane("p1", "a", TOP, "claude")] }), { open: ["pane.split", { direction: "right", pane: "p1", argv: ["lazygit"] }] });
+  assert.deepEqual(diffPlan({ ...base, panes: [pane("p1", "a", TOP, "claude"), pane("p2", "a", TOP, "lazygit")] }), { reuse: "p2", focus: false });
+});
+
+test("newPane: the tool's pane in that tab which wasn't there before", () => {
+  const argv = new Map([["t-p2", deltaArgv("a.ts")], ["t-p4", deltaArgv("b.ts")], ["t-p5", deltaArgv("b.ts")]]);
+  const panes = [pane("p1", "a", TOP, "claude"), pane("p2", "a", TOP, "git"), pane("p4", "a", TOP, "git"), pane("p5", "b", TOP, "git")];
+  assert.equal(newPane(panes, argv, { tool: DELTA, tab: "a", before: new Set(["p1", "p2"]) }), "p4");
+  assert.equal(newPane(panes, argv, { tool: DELTA, tab: "a", before: new Set(["p1", "p2", "p4"]) }), null);
+});
+
 test("gitPlan: lazygit's pane comes to the front wherever it is; else a tab", () => {
-  const base = { tab: "a", on: null, tops: [TOP], top: TOP };
+  const base = { tool: LAZYGIT, argv: NONE, tab: "a", on: null, tops: [TOP], top: TOP };
   assert.deepEqual(gitPlan({ ...base, panes: [pane("p3", "b", TOP, "lazygit")] }), { reuse: "p3", focus: true });
   assert.deepEqual(gitPlan({ ...base, panes: [pane("p3", "b", "/code/other", "lazygit")] }), { open: ["terminal.open", { argv: ["lazygit"], folder: TOP, place: "tab" }] });
 });
@@ -170,4 +255,16 @@ test("steer: a file the watching session takes in a moment later is shown, one i
 test("sessionsNow: the repo's ids, empty when hunk fails", async () => {
   assert.deepEqual([...await sessionsNow({ exec: hunk(() => [["a", TOP], ["b", "/x"]], () => true).exec, on: null, tops: [TOP] })], ["a"]);
   assert.deepEqual([...await sessionsNow({ exec: () => Promise.reject(new Error("no")), on: null, tops: [TOP] })], []);
+});
+
+test("hunk as a tool: its mark is the sessions before the pane opens, and steer tells only the new one", async () => {
+  const c = clock();
+  const h = hunk(() => (c.now() < 600 ? [["old", TOP]] : [["old", TOP], ["new", TOP]]), () => true);
+  const io = { exec: h.exec, sleep: c.sleep, now: c.now, on: null, tops: [TOP] };
+  const mark = await HUNK.mark(io);
+  assert.deepEqual([...mark], ["old"]);
+  assert.equal(await HUNK.steer(io, { file: "a.ts", mark, wait: FRESH_WAIT }), "shown");
+  assert.ok(!h.calls.includes("session navigate old"));
+  assert.equal(await HUNK.steer(io, { file: "a.ts", mark: null, wait: SHOWN_WAIT }), "shown", "a pane that was there: every session of the repo");
+  assert.ok(h.calls.includes("session navigate old"));
 });

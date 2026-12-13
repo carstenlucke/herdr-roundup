@@ -3,25 +3,29 @@
 // asks for. Pure, so tests/input.test.mjs runs it in node: the platform (`mac`) and the
 // list's measured height come in as parameters.
 
-import { TOOLS } from "./diff.js";
+import { withRole } from "./diff/registry.js";
+
+// Why a diff entry can't run: the machine was asked and has none of the diff tools.
+export const NO_DIFF = "No diff tool is installed here";
+const GIT = withRole("git")[0];
 
 export const ROW = 26;
 
 // The context menu's entries for one path, in groups: [id, label], and as a third part why the
 // entry can't run here (it shows dimmed, and says so when picked). `local`: on this computer.
 // `changed`: git has a change for the file, a deleted one too. `repo`: the folder is in a git
-// repo. `hunk`, `lazygit`: false when the machine was asked and doesn't have the tool.
+// repo. `diff`, `git`: false when the machine was asked and has no diff tool, no git client.
 export function menuItems(m, mac) {
-  const off = (tool) => (m[tool] === false ? TOOLS[tool].missing : undefined);
+  const noDiff = m.diff === false ? NO_DIFF : undefined, noGit = m.git === false ? GIT.missing : undefined;
   return [
     [!m.dir && !m.gone && ["float", "Quick look"],
       !m.dir && !m.gone && ["tab", "Open in tab"],
       !m.dir && !m.gone && ["preview", "Preview in panel"],
       m.local && !m.dir && !m.gone && ["open", "Open with default app"],
       m.local && !m.gone && ["reveal", mac ? "Reveal in Finder" : "Show in folder"]],
-    [m.repo && m.changed && !m.dir && ["diff", "Show diff", off("hunk")],
-      m.repo && m.changed && !m.dir && ["diff-tab", "Show diff in tab", off("hunk")],
-      m.repo && ["lazygit", "Open lazygit", off("lazygit")]],
+    [m.repo && m.changed && !m.dir && ["diff", "Show diff", noDiff],
+      m.repo && m.changed && !m.dir && ["diff-tab", "Show diff in tab", noDiff],
+      m.repo && ["lazygit", `Open ${GIT.name}`, noGit]],
     [["copy-rel", "Copy relative path"], ["copy-abs", "Copy absolute path"]],
     [["send", "Send @path to agent"]],
   ].map((g) => g.filter(Boolean)).filter((g) => g.length);
