@@ -49,6 +49,26 @@ test("delta's run against HEAD: staged and unstaged together, a name with * or n
   assert.deepEqual(named(show(dir).out), ["HEAD", "a*.txt", "ab.txt", "new.txt"]);
 });
 
+test("delta's run on a name with a leading -: the file, not an option or stdin", () => {
+  const dir = repo({ "--help": "h\n", "kept.txt": "k\n" });
+  write(dir, { "--help": "h2\n", "-": "dash\n", "-new": "n\n" });
+  const tracked = show(dir, "--help");
+  assert.equal(tracked.code, 0, tracked.err);
+  assert.deepEqual(named(tracked.out), ["--help"], "not `git help roundup-diff`");
+  assert.match(tracked.out, /^\+h2$/m);
+  const dash = show(dir, "-", true);
+  assert.equal(dash.code, 1, dash.err);
+  assert.match(dash.out, /^\+dash$/m, "the file named -, not stdin");
+  assert.match(show(dir, "-new", true).out, /^\+n$/m);
+  const fresh = repo({ "kept.txt": "k\n" });
+  write(fresh, { "--help": "u\n" });
+  const untracked = show(fresh, "--help", true);
+  assert.equal(untracked.code, 1, untracked.err);
+  assert.match(untracked.out, /^\+u$/m, "untracked --help: the file");
+  assert.deepEqual(DELTA.argv({ top: dir, file: "--help" }).at(-1), "./--help");
+  assert.equal(DELTA.mine(DELTA.argv({ top: dir, file: "--help" })), true);
+});
+
 test("delta's run on a file git doesn't know: compared with nothing; outside a repo: an error, no diff", () => {
   const dir = repo({ "kept.txt": "k\n" });
   write(dir, { "sub/new.txt": "fresh\n" });

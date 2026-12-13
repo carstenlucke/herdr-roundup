@@ -22,6 +22,10 @@ const PAGER = 'pager.diff=delta --paging=always --pager="less -R -+F -+X"';
 const ALIAS = "roundup-diff";
 const DIFF = `alias.${ALIAS}=!unset GIT_PAGER; b=$(git rev-parse -q --verify HEAD) || { test $? = 1 || exit 1; b=$(git hash-object -t tree --stdin </dev/null) || exit 1; }; exec git diff "$b" --`;
 const NEW = `alias.${ALIAS}=!unset GIT_PAGER; exec git diff --no-index -- /dev/null`;
+// The outer git reads the file's name before the alias's `--`: "--help" would be `git help
+// roundup-diff`, and an untracked "-" stdin for --no-index. A name with a leading "-" goes as
+// "./<name>", the same file from the repo's top.
+const path = (file) => (file.startsWith("-") ? `./${file}` : file);
 
 export default {
   id: "delta", name: "delta", bin: "delta",
@@ -38,6 +42,6 @@ export default {
   },
   // The repo a run of its own is for: its -C, exactly (a worktree inside the repo is another one).
   topOf: (argv) => { const a = unwrap(argv); return a[2] === "-C" && typeof a[3] === "string" ? a[3] : null; },
-  argv: ({ top, file, untracked }) => ["git", "--literal-pathspecs", "-C", top, "-c", PAGER, "-c", file && untracked ? NEW : DIFF, ALIAS, ...(file ? [file] : [])],
+  argv: ({ top, file, untracked }) => ["git", "--literal-pathspecs", "-C", top, "-c", PAGER, "-c", file && untracked ? NEW : DIFF, ALIAS, ...(file ? [path(file)] : [])],
   file: "argv", live: false,
 };
