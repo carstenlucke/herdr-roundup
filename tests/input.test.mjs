@@ -31,9 +31,9 @@ test("menuItems: an entry whose tool the machine lacks says why, as its third pa
   assert.deepEqual(why(changed), { diff: undefined, "diff-tab": undefined, lazygit: undefined }, "not asked yet: nothing is dimmed");
   assert.deepEqual(why({ ...changed, diff: true, git: true }), { diff: undefined, "diff-tab": undefined, lazygit: undefined });
   const off = why({ ...changed, diff: false, git: false });
-  assert.match(off.diff, /No diff tool is installed/);
+  assert.match(off.diff, /No diff tool is available here/, "not \"installed\": the question can't tell");
   assert.equal(off["diff-tab"], off.diff);
-  assert.match(off.lazygit, /lazygit isn't installed/);
+  assert.match(off.lazygit, /lazygit isn't available here/);
   assert.equal(menuHeight(menuItems(changed, true)), 28 * 11 + 9 * 3 + 10);
 });
 

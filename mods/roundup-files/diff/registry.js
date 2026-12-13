@@ -5,7 +5,10 @@
 // A tool says:
 //   id, name   its value in the layout's option and in commands; its name for people
 //   bin        the program a machine must have (`<bin> --version` ends with 0); Roundup
-//              installs none: `missing` and `how` are what a toast says where it isn't
+//              installs none: `missing` and `how` are what a toast says where it isn't.
+//              `missing` doesn't say "installed": the question can't tell a tool not there
+//              from one that doesn't start (hunk on Windows ARM64, its Bun). `how`: per
+//              system, { macos, windows, other } (howTo picks one)
 //   roles      "diff": shows the working tree's changes; "git": a git client
 //   programs   what Herdr calls the running program: a pane someone started by hand counts
 //   runs       what Herdr calls the program of a run Roundup started: in a tab, behind Herdr's
@@ -36,6 +39,16 @@ import lazygit from "./lazygit.js";
 
 export const TOOLS = [hunk, delta, lazygit];
 export const AUTO = "auto";
+
+// How to get `tool` on `system` (paths.js's hostSystem; null: another machine, whose system
+// isn't known here): macOS's and Windows' own ways, else (Linux, WSL, another machine) where
+// to look. On Windows Herdr finds a program installed after it started only once it starts
+// again: exec runs with the PATH it started with (Windows test 2026-12-13).
+export const RESTART = "Restart Herdr if it doesn't find it once installed.";
+export function howTo(tool, system) {
+  const s = system === "macos" || system === "windows" ? system : "other";
+  return s === "windows" ? `${tool.how[s]}. ${RESTART}` : tool.how[s];
+}
 
 export const byId = (id, list = TOOLS) => list.find((t) => t.id === id) ?? null;
 export const withRole = (role, list = TOOLS) => list.filter((t) => t.roles.includes(role));

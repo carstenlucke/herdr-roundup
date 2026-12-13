@@ -6,7 +6,7 @@
 import { withRole } from "./diff/registry.js";
 
 // Why a diff entry can't run: the machine was asked and has none of the diff tools.
-export const NO_DIFF = "No diff tool is installed here";
+export const NO_DIFF = "No diff tool is available here";
 const GIT = withRole("git")[0];
 
 export const ROW = 26;

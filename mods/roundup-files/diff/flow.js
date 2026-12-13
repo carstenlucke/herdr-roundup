@@ -12,6 +12,7 @@
 //
 // env: { run, panes, terminals, focused, exec, hc, sleep, now, after,
 //        current(ctx), tool() (the diff tool, or null with a toast), sure(tool), toast(n),
+//        how(tool) (how to get a tool missing here, for its toast),
 //        reclaim(ctx) (the panel takes the keyboard back), foregroundOf(terminal),
 //        expect(x) (optional: a pane about to open, for the panel to stay on its folder; null: none) }
 // exec and hc are bounded already (boundedExec): one that never answers can't hold the worker.
@@ -312,7 +313,7 @@ async function tell(env, tool, io, stop, { file, mark, wait }) {
 // asked).
 export async function showGit(env, job, stop, w = { went: null, n: 0 }) {
   const { on, tops, top, tool } = job;
-  if (!(await env.sure(tool))) { if (!stop()) env.toast({ title: tool.missing, body: tool.how, level: "warning", timeout: 6000 }); return; }
+  if (!(await env.sure(tool))) { if (!stop()) env.toast({ title: tool.missing, body: env.how(tool), level: "warning", timeout: 6000 }); return; }
   const at = { ...job, place: "tab" };
   if (stop() || !still(env, at, w) || !inPlace(env, at, w)) return;
   const { all, argv } = where(env);

@@ -7,7 +7,8 @@ import { program } from "./launch.js";
 
 export default {
   id: "lazygit", name: "lazygit", bin: "lazygit",
-  missing: "lazygit isn't installed here", how: "brew install lazygit, or see github.com/jesseduffield/lazygit",
+  missing: "lazygit isn't available here",
+  how: { macos: "brew install lazygit, or see github.com/jesseduffield/lazygit", windows: "winget install --id JesseDuffield.lazygit -e, or see github.com/jesseduffield/lazygit", other: "See github.com/jesseduffield/lazygit" },
   roles: ["diff", "git"], programs: ["lazygit"], runs: ["lazygit"],
   // lazygit at the program's place: `less lazygit` is no lazygit.
   mine: (argv) => program(argv) === "lazygit",

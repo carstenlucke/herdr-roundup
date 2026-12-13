@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { howTo, RESTART } from "../mods/roundup-files/diff/registry.js";
 import {
   TOOLS, AUTO, byId, withRole, choose, FRESH_WAIT, SHOWN_WAIT, PROBE_TRUST, installed, probe, unasked, repoFile, machineOf, shows, argvs, inRepo, logicalTop, toolPanes, diffPlan, gitPlan,
   sessionIds, navigateArgs, steer, sessionsNow, listed, sessionsBefore, program, launched, unwrap, foreground, replaceable, foregroundIn, bounded, pinned,
@@ -62,7 +63,9 @@ test("probe: a question left without an answer doesn't hold a click, and is aske
 
 test("registry: every tool answers the whole interface", () => {
   for (const t of TOOLS) {
-    for (const k of ["id", "name", "bin", "missing", "how"]) assert.ok(typeof t[k] === "string" && t[k], `${t.id}.${k}`);
+    for (const k of ["id", "name", "bin", "missing"]) assert.ok(typeof t[k] === "string" && t[k], `${t.id}.${k}`);
+    assert.deepEqual(Object.keys(t.how).sort(), ["macos", "other", "windows"], `${t.id}.how`);
+    for (const k of ["macos", "windows", "other"]) assert.ok(typeof t.how[k] === "string" && t.how[k], `${t.id}.how.${k}`);
     assert.ok(t.roles.length && t.roles.every((r) => r === "diff" || r === "git"), `${t.id}.roles`);
     assert.ok(Array.isArray(t.programs) && t.programs.every((x) => x === x.toLowerCase()), `${t.id}.programs`);
     assert.ok(["steer", "argv", null].includes(t.file), `${t.id}.file`);
@@ -77,6 +80,24 @@ test("registry: every tool answers the whole interface", () => {
   assert.equal(new Set(TOOLS.map((t) => t.id)).size, TOOLS.length);
   assert.deepEqual(TOOLS.filter((t) => TOOLS.some((o) => o !== t && o.mine(t.argv({ top: TOP })))).map((t) => t.id), [], "no tool takes another's run for its own");
   assert.deepEqual(withRole("git").map((t) => t.id), ["lazygit"]);
+});
+
+test("howTo: how to get a tool, by this computer's system; Linux, WSL and another machine (null) are told where to look", () => {
+  const says = (system) => Object.fromEntries(TOOLS.map((t) => [t.id, howTo(t, system)]));
+  assert.deepEqual(says("macos"), {
+    hunk: "npm i -g hunkdiff, brew install hunk, or see hunk.dev",
+    delta: "brew install git-delta, or see dandavison.github.io/delta",
+    lazygit: "brew install lazygit, or see github.com/jesseduffield/lazygit",
+  });
+  assert.deepEqual(says("windows"), {
+    hunk: `npm i -g hunkdiff, or see hunk.dev. ${RESTART}`,
+    delta: `winget install --id dandavison.delta -e, or see dandavison.github.io/delta. ${RESTART}`,
+    lazygit: `winget install --id JesseDuffield.lazygit -e, or see github.com/jesseduffield/lazygit. ${RESTART}`,
+  });
+  const other = { hunk: "npm i -g hunkdiff, or see hunk.dev", delta: "See dandavison.github.io/delta", lazygit: "See github.com/jesseduffield/lazygit" };
+  for (const system of ["wsl", "linux", null, undefined]) assert.deepEqual(says(system), other, String(system));
+  assert.ok(TOOLS.every((t) => !/brew/.test(howTo(t, "windows")) && !/brew/.test(howTo(t, "linux"))), "brew only on macOS");
+  assert.ok(TOOLS.every((t) => t.missing === `${t.name} isn't available here`), "not \"installed\": hunk on Windows ARM64 is, and doesn't start");
 });
 
 test("registry: the layout's Diff tool offers Automatic and every diff tool, in Automatic's order", () => {

@@ -28,8 +28,9 @@ import { diskRows, hitRows, changedRows, rowStatus } from "./rows.js";
 import { match, cursorAfter, outdated, classify, applyRecheck, STALE_AGE } from "./search.js";
 import { location, shownPane } from "./location.js";
 import { ROW, NO_DIFF, menuItems, menuHeight, keyMenuAt, menuKey, moveIndex, clickAction, spaceAction, diffKey, scriptRel } from "./input.js";
-import { TOOLS, AUTO, byId, withRole, choose, installed, probe, unasked, repoFile, logicalTop, foregroundIn, bounded, pinned, machineOf } from "./diff.js";
+import { TOOLS, AUTO, byId, withRole, choose, howTo, installed, probe, unasked, repoFile, logicalTop, foregroundIn, bounded, pinned, machineOf } from "./diff.js";
 import { worker, boundedExec, SHOW_MS } from "./diff/flow.js";
+import { hostSystem } from "./paths.js";
 import { listNote, footerLines, linkTip, statusColor, changeColors, gitReason, noRepo, GIT_FAILED } from "./panel-text.js";
 // A copy of roundup-preview's: how it opens and which pane already shows a file. sync.sh
 // checks that the two copies match.
@@ -696,6 +697,10 @@ export default class Files extends View {
   // not known yet: for itself, as the question asked before may never be answered (diff.js).
   async sure(tool) { return this.has(tool) === true || probe(this.exec, tools, this.on, tool.bin, { again: true }); }
 
+  // How to get `tool` here, for every toast that says it is missing: this computer's system,
+  // another machine's isn't known (registry.js's howTo).
+  how(tool) { return howTo(tool, this.on ? null : hostSystem(window()?.platform, settings()?.wsl)); }
+
   // The layout's "Diff tool" (Settings > Look, its `diff_tool` option). Herdr before 0.1.19 has
   // no layout options: Automatic. Read while rendering too, so a new choice shows at once.
   diffChoice() { return host.layoutOptions?.()?.diff_tool ?? AUTO; }
@@ -716,11 +721,11 @@ export default class Files extends View {
     const { tool, want, instead } = choose(this.diffChoice(), (t) => this.has(t));
     if (!tool) {
       const t = want ?? withRole("diff")[0];
-      notify({ title: want ? t.missing : "No diff tool is installed here", body: want ? t.how : `${withRole("diff").map((x) => x.name).join(", ")}. ${t.name}: ${t.how}`, level: "warning", timeout: 6000 });
+      notify({ title: want ? t.missing : NO_DIFF, body: want ? this.how(t) : `${withRole("diff").map((x) => x.name).join(", ")}. ${t.name}: ${this.how(t)}`, level: "warning", timeout: 6000 });
       return null;
     }
     const k = `${this.on ?? ""}\n${instead?.id}`;
-    if (instead && !told.has(k)) { told.add(k); notify({ title: instead.missing, body: `Showing the diff in ${tool.name}. ${instead.how}`, level: "info", timeout: 6000 }); }
+    if (instead && !told.has(k)) { told.add(k); notify({ title: instead.missing, body: `Showing the diff in ${tool.name}. ${this.how(instead)}`, level: "info", timeout: 6000 }); }
     return tool;
   }
 
@@ -755,7 +760,7 @@ export default class Files extends View {
       const sleep = (ms) => cx.sleep(ms);
       try {
         await loop({ run, panes, terminals, focused, sleep, now: () => Date.now(), after: this.after, exec: this.exec,
-          current: (ctx) => this.current(ctx), tool: () => this.diffTool(), sure: (t) => this.sure(t), toast: notify,
+          current: (ctx) => this.current(ctx), tool: () => this.diffTool(), sure: (t) => this.sure(t), how: (t) => this.how(t), toast: notify,
           reclaim: (ctx) => { if (this.current(ctx)) this.handle.focus(); }, foregroundOf: (t) => this.foregroundOf(t), expect: (x) => this.expect(x) });
       } finally { cx.notify(); }
     });

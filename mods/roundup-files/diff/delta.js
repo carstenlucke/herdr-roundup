@@ -36,7 +36,8 @@ const path = (file) => (file.startsWith("-") ? `./${file}` : file);
 
 export default {
   id: "delta", name: "delta", bin: "delta",
-  missing: "delta isn't installed here", how: "brew install git-delta, or see dandavison.github.io/delta",
+  missing: "delta isn't available here",
+  how: { macos: "brew install git-delta, or see dandavison.github.io/delta", windows: "winget install --id dandavison.delta -e, or see dandavison.github.io/delta", other: "See dandavison.github.io/delta" },
   // Herdr names it after git (key "git", live): a pane counts by how it was started, and in a
   // tab's shell while git runs there (that git may be another one: replacing it asks first).
   roles: ["diff"], programs: [], runs: ["git"],

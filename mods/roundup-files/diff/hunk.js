@@ -81,7 +81,8 @@ export async function sessionsBefore(io) {
 
 export default {
   id: "hunk", name: "hunk", bin: "hunk",
-  missing: "hunk isn't installed here", how: "npm i -g hunkdiff, brew install hunk, or see hunk.dev",
+  missing: "hunk isn't available here",
+  how: { macos: "npm i -g hunkdiff, brew install hunk, or see hunk.dev", windows: "npm i -g hunkdiff, or see hunk.dev", other: "npm i -g hunkdiff, or see hunk.dev" },
   roles: ["diff"], programs: ["hunk"], runs: ["hunk"],
   // hunk at the program's place: `nvim hunk` is no hunk.
   mine: (argv) => program(argv) === "hunk",

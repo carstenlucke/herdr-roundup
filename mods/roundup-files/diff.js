@@ -3,7 +3,7 @@
 // its own). The tools themselves are diff/<tool>.js, listed in diff/registry.js. No Herdr
 // imports: main.js passes exec, panes and run in, so tests/diff.test.mjs runs it in node.
 
-export { TOOLS, AUTO, byId, withRole, choose } from "./diff/registry.js";
+export { TOOLS, AUTO, byId, withRole, choose, howTo } from "./diff/registry.js";
 export { sessionIds, navigateArgs, steer, sessionsNow, listed, sessionsBefore } from "./diff/hunk.js";
 export { program, launched, unwrap, foreground, sameRun } from "./diff/launch.js";
 import { launched, unwrap, foreground, sameRun } from "./diff/launch.js";
