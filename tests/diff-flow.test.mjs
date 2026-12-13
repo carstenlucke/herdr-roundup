@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { byId, program, unwrap } from "../mods/roundup-files/diff.js";
-import { worker, boundedExec, sameRun, opened, SHOW_MS } from "../mods/roundup-files/diff/flow.js";
+import { worker, boundedExec, sameRun, opened, SHOW_MS, PROVE_MAX } from "../mods/roundup-files/diff/flow.js";
 
 const TOP = "/code/atlas";
 const HUNK = byId("hunk"), DELTA = byId("delta"), LAZYGIT = byId("lazygit");
@@ -155,6 +155,55 @@ test("flow: the new pane no longer shows its run after the old one's proof: neit
     assert.deepEqual(h.w.runs, ["pane.split"], `${place}: no swap, no kill, no focus`);
     assert.equal(h.w.reclaimed, 0, `${place}: no keyboard taken back`);
   }
+});
+
+// delta tabs behind Herdr's launcher (`wrap`), in each of `typed` `git log` runs now: not to be ended.
+const LINUX = (argv) => ["/usr/bin/bash", "-ic", '"$@"; exec "$0" -i', "/usr/bin/bash", ...argv];
+const FISH = (argv) => ["/opt/homebrew/bin/fish", "-lic", "command $argv[2..]; exec $argv[1] -li", "/opt/homebrew/bin/fish", ...argv];
+function deltaTabs(h, wrap, tabs, typed = new Set(tabs)) {
+  for (const tab of tabs) {
+    h.w.panes.push({ pane: `p-${tab}`, tab, terminal: `t-${tab}`, cwd: TOP, program: { key: "git", name: "Git", shell: false } });
+    h.w.argv.set(`t-${tab}`, wrap(deltaArgv(`${tab}.ts`)));
+  }
+  const asked = [];
+  h.env.foregroundOf = async (term) => { asked.push(term); return typed.has(term.slice(2)) ? ["git", "log"] : unwrap(h.w.argv.get(term)); };
+  return asked;
+}
+
+test("flow: two delta tabs, neither proven (Linux's launcher): a tab of its own, no split beside either, nothing swapped or ended", async () => {
+  const h = herdr();
+  h.tools(DELTA);
+  const asked = deltaTabs(h, LINUX, ["b", "c"]);
+  h.put("diff", { file: "x.ts", place: "tab" });
+  await h.drive();
+  assert.deepEqual(asked, ["t-b", "t-c"], "each asked about once, before a split opens");
+  assert.deepEqual(h.w.runs.filter((r) => r !== "pane.focus"), ["terminal.open"], "before, the second was split before it was asked about");
+  assert.deepEqual(h.w.killed ?? [], []);
+});
+
+test("flow: a tab not proven, then Roundup's own split: the split is replaced as before", async () => {
+  const h = herdr();
+  h.tools(DELTA);
+  const asked = deltaTabs(h, LINUX, ["b"]);
+  h.w.panes.push({ pane: "ps", tab: "c", terminal: "ts", cwd: TOP, program: { key: "git", name: "Git", shell: false } });
+  h.w.argv.set("ts", deltaArgv("s.ts"));
+  h.put("diff", { file: "x.ts", place: "tab" });
+  await h.drive();
+  assert.deepEqual(asked, ["t-b"], "the split costs no question");
+  assert.deepEqual(h.w.runs.filter((r) => r !== "pane.focus"), ["pane.split", "pane.swap", "terminal.kill"]);
+  assert.deepEqual(h.w.killed, ["ts"]);
+  assert.ok(h.w.panes.some((p) => p.terminal === "t-b"), "the tab's git log stays");
+});
+
+test("flow: four delta tabs not proven (fish's launcher): three questions, then a tab of its own", async () => {
+  const h = herdr();
+  h.tools(DELTA);
+  const asked = deltaTabs(h, FISH, ["b", "c", "d", "e"]);
+  h.put("diff", { file: "x.ts", place: "tab" });
+  await h.drive();
+  assert.equal(asked.length, PROVE_MAX);
+  assert.deepEqual(h.w.runs.filter((r) => r !== "pane.focus"), ["terminal.open"]);
+  assert.deepEqual(h.w.killed ?? [], []);
 });
 
 test("flow: no new pane within its time: nothing swapped, nothing ended, a toast", async () => {

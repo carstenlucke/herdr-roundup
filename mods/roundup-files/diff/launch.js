@@ -1,13 +1,34 @@
 // What a terminal's argv runs: the program at its first position, also behind Herdr's shell
-// launcher, which starts a tab's program (live, Herdr 0.1.21):
-//   ["/bin/zsh", "-lic", '"$@"; exec "$0" -li', "/bin/zsh", ...argv]
-// Only that exact form is unwrapped: `bash -c '…' x hunk` runs no hunk. No Herdr imports, and
-// none of the tools' (registry.js imports the tools, which import this).
+// launcher, which starts a tab's program in the person's shell and keeps that shell when the
+// program ends. Herdr builds it as (`unix_agent_argv`, window.rs, Herdr 0.1.21; the zsh one on
+// macOS live):
+//   [<sh>, "-lic", '"$@"; exec "$0" -li', <sh>, ...argv]                 sh bash zsh dash ksh
+//   [<fish>, "-lic", "command $argv[2..]; exec $argv[1] -li", <fish>, ...argv]       fish
+// with -lic/-li on macOS and under WSL, -ic/-i on Linux. Only those exact forms are unwrapped:
+// `bash -c '…' x hunk` runs no hunk, nor does a pair taken across (-lic with the -i script),
+// fish's script in a POSIX shell or the other way round, or a shell that names another after
+// its script. Left out on purpose (Windows without WSL gets no mechanism of its own, decided
+// 2026-12-13): PowerShell's `-NoExit -Command "& '…'"` on Windows, the `sh -c <script>` Herdr
+// starts on another machine (remote_shell.rs), and the `/bin/sh -c 'PATH=… "$@"; exec "$0"
+// -i' <shell>` for a shell it doesn't know (Nushell). A run behind one of those isn't
+// recognized: not reused, not replaced, not ended (with delta each diff opens a tab of its
+// own there). No Herdr imports, and none of the tools' (registry.js imports the tools, which
+// import this).
 
-export const LAUNCHER = '"$@"; exec "$0" -li';
+const POSIX = ["sh", "bash", "zsh", "dash", "ksh"];
+const SCRIPTS = {
+  posix: { "-lic": '"$@"; exec "$0" -li', "-ic": '"$@"; exec "$0" -i' },
+  fish: { "-lic": "command $argv[2..]; exec $argv[1] -li", "-ic": "command $argv[2..]; exec $argv[1] -i" },
+};
+const shellName = (p) => String(p ?? "").split(/[\\/]/).pop();
 
 // Whether argv is Herdr's shell launcher around a program.
-export const launched = (argv) => Array.isArray(argv) && argv.length > 4 && argv[2] === LAUNCHER && argv[3] === argv[0];
+export function launched(argv) {
+  if (!Array.isArray(argv) || argv.length <= 4 || argv[3] !== argv[0]) return false;
+  const name = shellName(argv[0]);
+  const family = name === "fish" ? SCRIPTS.fish : POSIX.includes(name) ? SCRIPTS.posix : null;
+  return Boolean(family) && Object.hasOwn(family, argv[1]) && argv[2] === family[argv[1]];
+}
 
 // The program's own argv: behind the launcher, or argv itself.
 export const unwrap = (argv) => (launched(argv) ? argv.slice(4) : Array.isArray(argv) ? argv : []);

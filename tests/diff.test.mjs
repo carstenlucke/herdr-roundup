@@ -148,6 +148,44 @@ test("launch: the program at its place, behind Herdr's shell launcher only in it
   assert.equal(foregroundIn({ code: 1, stdout: "" }), null);
 });
 
+test("launch: Herdr's launcher in each of its local forms (window.rs, programs.rs), each exactly; PowerShell, another machine's and an unknown shell's left out", () => {
+  const POSIX_L = '"$@"; exec "$0" -li', POSIX_I = '"$@"; exec "$0" -i';
+  const FISH_L = "command $argv[2..]; exec $argv[1] -li", FISH_I = "command $argv[2..]; exec $argv[1] -i";
+  const forms = [
+    ["/bin/zsh", "-lic", POSIX_L], // macOS (live)
+    ["/usr/bin/bash", "-ic", POSIX_I], // Linux
+    ["/opt/homebrew/bin/fish", "-lic", FISH_L], // macOS with fish
+    ["/usr/bin/fish", "-ic", FISH_I], // Linux with fish
+    ["/bin/sh", "-ic", POSIX_I], ["dash", "-lic", POSIX_L], ["/bin/ksh", "-ic", POSIX_I],
+  ];
+  for (const [sh, flag, script] of forms) {
+    const argv = [sh, flag, script, sh, "vi", "x"];
+    assert.equal(launched(argv), true, `${sh} ${flag}`);
+    assert.deepEqual(unwrap(argv), ["vi", "x"]);
+    assert.equal(program(argv), "vi");
+    assert.equal(DELTA.mine([sh, flag, script, sh, ...deltaArgv("a.ts")]), true, `${sh} ${flag}: delta's run`);
+    assert.equal(launched([sh, flag, script, sh]), false, "no program after it");
+  }
+  const no = {
+    "-lic with the -i script": ["/bin/zsh", "-lic", POSIX_I, "/bin/zsh", "hunk"],
+    "-ic with the -li script": ["/usr/bin/bash", "-ic", POSIX_L, "/usr/bin/bash", "hunk"],
+    "fish's script in zsh": ["/bin/zsh", "-lic", FISH_L, "/bin/zsh", "hunk"],
+    "the POSIX script in fish": ["/usr/bin/fish", "-ic", POSIX_I, "/usr/bin/fish", "hunk"],
+    "the shell names another": ["/usr/bin/fish", "-ic", FISH_I, "/bin/fish", "hunk"],
+    "-c alone": ["/bin/bash", "-c", POSIX_I, "/bin/bash", "hunk"],
+    "bash -c with a script of its own": ["bash", "-c", "exec \"$@\"", "x", "hunk"],
+    "a shell Herdr doesn't wrap so": ["/usr/bin/nu", "-ic", POSIX_I, "/usr/bin/nu", "hunk"],
+    "PowerShell (Windows)": ["C:\\Program Files\\PowerShell\\7\\pwsh.exe", "-NoExit", "-Command", "& 'hunk' 'diff' '--watch'"],
+    "Windows PowerShell for another machine": ["powershell.exe", "-NoLogo", "-NoExit", "-Command", "& 'hunk'"],
+    "another machine's sh -c": ["sh", "-c", 'shell=${SHELL:-/bin/sh}\ncase "${shell##*/}" in …', "sh", "hunk", "diff", "--watch"],
+    "an unknown shell's fallback": ["/bin/sh", "-c", "PATH='/usr/bin' \"$@\"; exec \"$0\" -i", "/usr/bin/nu", "hunk"],
+  };
+  for (const [why, argv] of Object.entries(no)) {
+    assert.equal(launched(argv), false, why);
+    assert.equal(HUNK.mine(argv), false, `${why}: no hunk`);
+  }
+});
+
 test("mine: a tool's name as an argument is not the tool (nvim hunk, less lazygit, a delta file named lazygit)", () => {
   assert.equal(HUNK.mine(["nvim", "hunk"]), false);
   assert.equal(HUNK.mine(inShell(["nvim", "hunk"])), false);

@@ -16,7 +16,7 @@
 //        expect(x) (optional: a pane about to open, for the panel to stay on its folder; null: none) }
 // exec and hc are bounded already (boundedExec): one that never answers can't hold the worker.
 
-import { diffPlan, gitPlan, argvs, shows, machineOf, forRepo, replaceable, sameRun, FRESH_WAIT, SHOWN_WAIT, bounded } from "../diff.js";
+import { diffPlan, gitPlan, argvs, shows, machineOf, forRepo, replaceable, sameRun, launched, FRESH_WAIT, SHOWN_WAIT, bounded } from "../diff.js";
 
 export { sameRun };
 
@@ -26,6 +26,9 @@ export const SHOW_MS = 5000, GONE_MS = 5000;
 const STEP_MS = 100;
 // How long after the opened pane took the keyboard the panel takes it back (took).
 export const KEEP_MS = 250;
+// How many panes behind a tab's shell a request asks about (`hc get`) before it plans without
+// replacing one: each question may take its bound.
+export const PROVE_MAX = 3;
 
 // exec bounded by its own timeout and a second: an answer that never comes is { code: null }.
 export const boundedExec = (exec, after) => (cmd, args, opts = {}) =>
@@ -165,14 +168,29 @@ async function diff(env, job, stop, w, handed) {
   const ask = { tool, place, tab: job.tab, on, tops, top, root: job.root ?? top, file, untracked };
   // A pane whose run was ended and is still shown isn't replaced again.
   const gone = (all) => new Set(all.filter((p) => w.killed.has(p.terminal)).map((p) => p.pane));
+  // A pane whose run may not be ended (diff.js's replaceable) is planned as if it weren't there:
+  // every pane the plan would replace, each before its split opens (a split beside someone's
+  // work is a split too many, even when that work isn't ended later). A pane started directly
+  // is proven by its argv; one behind a tab's shell costs a question, and after PROVE_MAX of
+  // them the rest of those are left out unasked: the diff opens without replacing one of them.
+  // Not all left out after the first that fails: a tab's run that may not be ended mustn't keep
+  // Roundup's own split behind it from being replaced.
   const plan = async () => {
     let { all, argv } = where(env);
     for (const t of w.killed) if (!argv.has(t)) w.killed.delete(t);
-    let p = diffPlan({ ...ask, panes: all, argv, skip: gone(all) });
-    // A pane whose run may not be ended (diff.js's replaceable) is planned as if it weren't there.
-    if (p.replace && !(await replaceable(p.replace, argv.get(p.replace.terminal), tool, env.foregroundOf))) {
-      ({ all, argv } = where(env));
-      p = diffPlan({ ...ask, panes: all, argv, skip: new Set([...gone(all), p.replace.pane]) });
+    const skip = gone(all);
+    let p = diffPlan({ ...ask, panes: all, argv, skip }), asked = 0;
+    while (p.replace) {
+      const start = argv.get(p.replace.terminal);
+      if (launched(start) && asked >= PROVE_MAX) skip.add(p.replace.pane);
+      else {
+        if (launched(start)) asked++;
+        if (await replaceable(p.replace, start, tool, env.foregroundOf)) break;
+        ({ all, argv } = where(env));
+        for (const x of gone(all)) skip.add(x);
+        skip.add(p.replace.pane);
+      }
+      p = diffPlan({ ...ask, panes: all, argv, skip });
     }
     return { p, all, argv };
   };
