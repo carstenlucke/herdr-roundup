@@ -38,7 +38,7 @@ export const boundedExec = (exec, after) => (cmd, args, opts = {}) =>
 // put(kind, job, start): start(task) runs task(env) in a task of the panel (cx.spawn) when the
 // worker isn't running; task returns once both places are empty.
 export function worker() {
-  const w = { wants: { diff: null, git: null }, seq: { diff: 0, git: 0 }, n: 0, busy: false, killed: new Set(), opened: null, unclear: null };
+  const w = { wants: { diff: null, git: null }, seq: { diff: 0, git: 0 }, n: 0, busy: false, killed: new Set(), opened: null, unclear: null, own: new Set() };
   async function loop(env) {
     try {
       for (;;) {
@@ -88,6 +88,24 @@ const where = (env) => ({ all: env.panes(), argv: argvs(env.terminals()) });
 // Whether pane x (pane, terminal, tab) still stands as it stood.
 const holds = (all, x) => all.some((y) => y.pane === x.pane && y.terminal === x.terminal && y.tab === x.tab);
 
+// Whether the window still shows where a request was asked from: its tab (and space), or a tab
+// the worker brought to the front itself (a request before opened or focused it: a second
+// Shift-Space finds the first one's tab in front). A tab or space chosen by hand meanwhile
+// means: not here any more, nothing opens, is replaced, told or focused there. current(ctx)
+// can't say it: two tabs in the same folder share it.
+function inPlace(env, job, w) {
+  const f = env.focused();
+  if (job.space && f?.space !== job.space) return false;
+  return !job.tab || f?.tab === job.tab || (job.place !== "right" && w.own.has(f?.tab));
+}
+
+// A tab the worker brought to the front (inPlace); the last few are kept.
+function own(w, tab) {
+  if (!tab) return;
+  w.own.delete(tab); w.own.add(tab);
+  if (w.own.size > 8) w.own.delete(w.own.values().next().value);
+}
+
 // The panel asked from its keys keeps the keyboard: the pane just opened takes it once it shows
 // (some time after the command, longer for a slow tool), so the panel takes it back only then:
 // once `pane` is the focused one (at most 1.5 s), and still a moment later. False when it never
@@ -108,7 +126,7 @@ async function reclaim(env, job, stop, pane) {
 // ── a diff ───────────────────────────────────────────────────────────────────────────────
 // job: { ctx, on, tops, top, root, file, untracked, place, keep, tab, pane } (tab and pane: what
 // was focused when it was asked for: a second Shift-Space plans from the same tab as the first).
-export async function showDiff(env, job, stop, w = { killed: new Set(), opened: null, unclear: null }) {
+export async function showDiff(env, job, stop, w = { killed: new Set(), opened: null, unclear: null, own: new Set() }) {
   const { ctx, on, tops, top, file, untracked, place, keep } = job;
   // A pane the request before opened for the panel's keys and left to this one, overtaken.
   const handed = w.opened;
@@ -142,8 +160,10 @@ export async function showDiff(env, job, stop, w = { killed: new Set(), opened: 
     ({ p, all } = await plan());
     if (stop() || !env.current(ctx)) return;
   }
+  // Asked a while ago (the tool, the proof, mark): is the window still where it was asked from?
+  if (!inPlace(env, job, w)) return;
   if (!p.open) {
-    if (p.focus) env.run("pane.focus", { pane: p.reuse });
+    if (p.focus) { env.run("pane.focus", { pane: p.reuse }); own(w, all.find((x) => x.pane === p.reuse)?.tab); }
     // That pane took the keyboard from the panel: asked from its keys too, this one takes it back.
     else if (keep && handed === p.reuse) await reclaim(env, job, stop, p.reuse);
     // A pane opened without knowing the sessions before it: its own isn't known yet, and
@@ -152,16 +172,14 @@ export async function showDiff(env, job, stop, w = { killed: new Set(), opened: 
     if (w.unclear?.pane === p.reuse && env.now() < w.unclear.until) return untold(env, tool, stop, file);
     return tell(env, tool, io, stop, { file, mark: null, wait: SHOWN_WAIT });
   }
-  // terminal.open right splits the pane focused then: in another tab than the one asked from
-  // (switched by hand meanwhile) nothing opens.
-  const right = p.open[0] === "terminal.open" && p.open[1].place === "right";
-  if (right && job.tab && env.focused()?.tab !== job.tab) return;
+  // (terminal.open right splits the pane focused then: inPlace keeps it in the tab asked from.)
   // From here the panes change: what was begun is seen through, also when a newer request waits.
   const before = new Set(all.map((x) => x.pane)), tabs = new Set(all.map((x) => x.tab));
   const run = p.open[1].argv;
   const tab = p.replace ? p.replace.tab : p.open[1].place === "tab" ? null : (env.focused()?.tab ?? job.tab);
   env.run(...p.open);
   const fresh = await until(env, SHOW_MS, () => { const { all: now, argv } = where(env); return opened(now, argv, { tool, run, on, tops, before, tabs, tab }); });
+  if (fresh && !tab) own(w, fresh.tab);
   // Without the new pane the step ends here: nothing swapped or ended (two panes rather than a
   // lost diff), no focus, no keyboard taken back, no session told (one that came up by itself
   // isn't this one's).
@@ -198,9 +216,9 @@ export async function showDiff(env, job, stop, w = { killed: new Set(), opened: 
   if (keep) {
     if (stop()) w.opened = fresh.pane;
     else await reclaim(env, job, stop, fresh.pane);
-  } else if (!stop() && old) {
+  } else if (!stop() && old && inPlace(env, job, w)) {
     const now = env.panes();
-    if (p.focus) { if (holds(now, fresh)) env.run("pane.focus", { pane: fresh.pane }); }
+    if (p.focus) { if (holds(now, fresh)) { env.run("pane.focus", { pane: fresh.pane }); own(w, fresh.tab); } }
     else if (job.pane && job.pane !== old.pane && now.some((x) => x.pane === job.pane) && env.focused()?.pane === fresh.pane) env.run("pane.focus", { pane: job.pane });
   }
   // The next request plans only once the old pane is gone (one still shown isn't ended again).
@@ -229,16 +247,18 @@ async function tell(env, tool, io, stop, { file, mark, wait }) {
 
 // ── the git client ───────────────────────────────────────────────────────────────────────
 // Its pane comes to the front, or a tab of its own opens, waited for until it shows: a second
-// click then finds it. job: { ctx, on, tops, top, tool }.
-export async function showGit(env, job, stop) {
+// click then finds it. job: { ctx, on, tops, top, tool, tab, space } (tab, space: focused when
+// asked).
+export async function showGit(env, job, stop, w = { own: new Set() }) {
   const { ctx, on, tops, top, tool } = job;
   if (!(await env.sure(tool))) { if (!stop()) env.toast({ title: tool.missing, body: tool.how, level: "warning", timeout: 6000 }); return; }
-  if (stop() || !env.current(ctx)) return;
+  if (stop() || !env.current(ctx) || !inPlace(env, { ...job, place: "tab" }, w)) return;
   const { all, argv } = where(env);
-  const p = gitPlan({ tool, panes: all, argv, tab: env.focused()?.tab ?? null, on, tops, top });
-  if (!p.open) { env.run("pane.focus", { pane: p.reuse }); return; }
+  const p = gitPlan({ tool, panes: all, argv, tab: job.tab ?? env.focused()?.tab ?? null, on, tops, top });
+  if (!p.open) { env.run("pane.focus", { pane: p.reuse }); own(w, all.find((x) => x.pane === p.reuse)?.tab); return; }
   const before = new Set(all.map((x) => x.pane)), tabs = new Set(all.map((x) => x.tab)), run = p.open[1].argv;
   env.run(...p.open);
-  await until(env, SHOW_MS, () => { const { all: now, argv: a } = where(env); return opened(now, a, { tool, run, on, tops, before, tabs, tab: null }); });
+  const fresh = await until(env, SHOW_MS, () => { const { all: now, argv: a } = where(env); return opened(now, a, { tool, run, on, tops, before, tabs, tab: null }); });
+  if (fresh) own(w, fresh.tab);
 }
 

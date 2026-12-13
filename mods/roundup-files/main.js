@@ -709,13 +709,14 @@ export default class Files extends View {
     const untracked = rel != null && rowStatus(this.git, rel).status === "?";
     const keep = (Boolean(file) || keys) && place === "right" && this.handle.is_focused();
     const f = focused();
-    this.flow.put("diff", { ctx: this.ctx, on: this.on ?? null, tops: this.tops(), top: this.git.top, root: this.root, file, untracked, place, keep, tab: f?.tab ?? null, pane: f?.pane ?? null }, this.starter(cx));
+    this.flow.put("diff", { ctx: this.ctx, on: this.on ?? null, tops: this.tops(), top: this.git.top, root: this.root, file, untracked, place, keep, tab: f?.tab ?? null, space: f?.space ?? null, pane: f?.pane ?? null }, this.starter(cx));
   }
 
   // The git client for the repo: its pane comes to the front, or a tab of its own opens.
   openGit(cx) {
     if (!this.inRepo()) { notify({ title: "No repository here", body: noRepo(this.git), level: "info", timeout: 2500 }); return; }
-    this.flow.put("git", { ctx: this.ctx, on: this.on ?? null, tops: this.tops(), top: this.git.top, tool: GIT }, this.starter(cx));
+    const f = focused();
+    this.flow.put("git", { ctx: this.ctx, on: this.on ?? null, tops: this.tops(), top: this.git.top, tool: GIT, tab: f?.tab ?? null, space: f?.space ?? null }, this.starter(cx));
   }
 
   // How the worker runs: in a task of the panel, with Herdr as diff/flow.js takes it; every

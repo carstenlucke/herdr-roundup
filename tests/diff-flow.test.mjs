@@ -38,6 +38,7 @@ function herdr({ show = 300, end = 200, register = 500, old = [], hang = false, 
     ...w.panes.filter((p) => program(w.argv.get(p.terminal)) === "hunk" && t - w.born.get(p.terminal) >= register).map((p) => ({ sessionId: `s-${p.terminal}`, repoRoot: TOP }))];
   const exec = (cmd, args) => {
     if (w.hang) return new Promise(() => {});
+    if (args[1] === "list" && w.onList) { const f = w.onList; w.onList = null; f(); }
     if (args[1] === "list" && unknown > 0) { unknown--; return Promise.resolve({ code: 1, stdout: "", stderr: "daemon busy" }); }
     if (args[1] === "list") return Promise.resolve({ code: 0, stdout: JSON.stringify({ sessions: sessions() }) });
     if (args[1] === "navigate") { const ok = lists(args[4]); if (ok) w.navigated.push([args[2], args[4], t]); return Promise.resolve({ code: ok ? 0 : 1, stdout: "" }); }
@@ -65,6 +66,7 @@ function herdr({ show = 300, end = 200, register = 500, old = [], hang = false, 
       throw new Error(`still busy after ${limit} ms`);
     },
     tools: (tool) => { w.tool = tool; },
+    sure: (f) => { env.sure = async () => { f(); return true; }; },
   };
 }
 
@@ -229,6 +231,54 @@ test("flow: a pane to open right of the focused one opens nowhere once another t
   h.put("diff", { file: "a.ts", tab: "a" });
   await h.drive();
   assert.deepEqual(h.w.runs, [], "terminal.open would split the pane focused there");
+});
+
+test("flow: another tab chosen by hand while the request is asked about: nothing opens, is replaced or told there", async () => {
+  // hunk: during mark.
+  const a = herdr();
+  a.tools(HUNK);
+  a.w.onList = () => { a.w.tab = "b"; };
+  a.put("diff", { file: "a.ts" });
+  await a.drive();
+  assert.deepEqual(a.w.runs, [], "terminal.open would split the pane focused in tab b");
+  // delta in a tab's shell: during the proof before replacing.
+  const d = herdr();
+  d.tools(DELTA);
+  d.w.panes.push({ pane: "pd", tab: "a", terminal: "td", cwd: TOP, program: { key: "git", name: "Git", shell: false } });
+  d.w.argv.set("td", inShell(deltaArgv("a.ts")));
+  d.env.foregroundOf = async (term) => { d.w.tab = "b"; return unwrap(d.w.argv.get(term)); };
+  d.put("diff", { file: "b.ts" });
+  await d.drive();
+  assert.deepEqual(d.w.runs, [], "tab a's delta isn't replaced from tab b");
+  // A hunk pane there: not told after the switch.
+  const r = herdr();
+  r.tools(HUNK);
+  r.w.panes.push({ pane: "ph", tab: "a", terminal: "th", cwd: TOP, program: { key: "program", name: "hunk", shell: false } });
+  r.w.argv.set("th", ["hunk", "diff", "--watch"]); r.w.born.set("th", -10000);
+  r.env.tool = async () => { r.w.tab = "b"; return HUNK; };
+  r.put("diff", { file: "a.ts" });
+  await r.drive();
+  assert.deepEqual(r.w.navigated, []);
+  // lazygit: during the question whether it is installed.
+  const g = herdr();
+  g.sure(() => { g.w.tab = "b"; });
+  g.put("git", {});
+  await g.drive();
+  assert.deepEqual(g.w.runs, []);
+});
+
+test("flow: Shift-Space twice, B after A's run: one tab, B shown (A's own tab in front doesn't stop B)", async () => {
+  const h = herdr({ show: 700 });
+  h.tools(HUNK);
+  h.put("diff", { file: "a.ts", place: "tab" });
+  await h.drive(30000, afterRun(h, { file: "b.ts", place: "tab" }));
+  assert.equal(h.w.runs.filter((r) => r === "terminal.open").length, 1);
+  assert.notEqual(h.w.tab, "a", "A's tab is in front");
+  assert.equal(h.w.navigated.at(-1)?.[1], "b.ts");
+  const g = herdr({ show: 700 });
+  g.put("git", {});
+  await g.drive(30000, [[100, () => g.put("git", {})]]);
+  assert.equal(g.w.runs.filter((r) => r === "terminal.open").length, 1, "lazygit: one tab, the second click brings it to the front");
 });
 
 test("flow: asked from the panel's keys, the panel takes the keyboard back once the new pane took it", async () => {
