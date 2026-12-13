@@ -441,7 +441,8 @@ on macOS, and can be dragged between 44 and 480px). Top to bottom:
   Automatic takes the first one the machine has; a chosen one that is
   missing is replaced the same way, and a toast says so and how to install
   it. Roundup installs none. In Changed, Space on a file (a deleted one too)
-  opens the pane right of the focused one; the panel keeps the keyboard.
+  opens the pane right of the focused one, in the panel's folder (also
+  from a preview tab); the panel keeps the keyboard.
   `d` does so in All too, on a file with a change (one without: a toast);
   in Changed off a file it shows all changes, if there are any. With a
   pane already in the tab:

@@ -223,17 +223,18 @@ test("toolPanes: the repo's pane in the shown tab and one in another, on this ma
   assert.deepEqual(toolPanes(panes, NONE, { tool: LAZYGIT, tab: "a", on: null, tops: [TOP] }), { here: null, other: null });
 });
 
-test("diffPlan right: the tab's diff pane is kept and not focused; without one, a pane opens right of the focused one", () => {
-  const base = { tool: HUNK, argv: NONE, place: "right", tab: "a", pane: "p1", on: null, tops: [TOP], top: TOP };
+test("diffPlan right: the tab's diff pane is kept and not focused; without one, a pane opens right of the focused one in the panel's folder", () => {
+  const base = { tool: HUNK, argv: NONE, place: "right", tab: "a", on: null, tops: [TOP], top: TOP, root: `${TOP}/src` };
   assert.deepEqual(diffPlan({ ...base, panes: [pane("p1", "a", TOP, "claude"), pane("p2", "a", TOP, "hunk")] }), { reuse: "p2", focus: false });
   assert.deepEqual(diffPlan({ ...base, file: "src/a.ts", panes: [pane("p1", "a", TOP, "claude"), pane("p2", "a", TOP, "hunk")] }), { reuse: "p2", focus: false }, "the file is told afterwards, not run");
   const opened = diffPlan({ ...base, panes: [pane("p1", "a", TOP, "claude"), pane("p3", "b", TOP, "hunk")] });
-  assert.deepEqual(opened, { open: ["pane.split", { direction: "right", pane: "p1", argv: ["hunk", "diff", "--watch"] }] }, "a diff pane in another tab doesn't count");
-  assert.deepEqual(diffPlan({ ...base, pane: null, panes: [] }).open, ["terminal.open", { argv: ["hunk", "diff", "--watch"], folder: TOP, place: "right" }]);
+  assert.deepEqual(opened, { open: ["terminal.open", { argv: ["hunk", "diff", "--watch"], folder: `${TOP}/src`, place: "right" }] }, "a diff pane in another tab doesn't count");
+  assert.equal(opened.open[1].folder, base.root, "the panel's folder: from a mod pane a split would start in the space's, and the panel would leave src for the top");
+  assert.equal(diffPlan({ ...base, root: undefined, panes: [] }).open[1].folder, TOP, "without the panel's folder: the top");
 });
 
 test("diffPlan tab: a diff pane in another tab comes to the front; else a new tab in the repo's top", () => {
-  const base = { tool: HUNK, argv: NONE, place: "tab", tab: "a", pane: "p1", on: null, tops: [TOP], top: TOP };
+  const base = { tool: HUNK, argv: NONE, place: "tab", tab: "a", on: null, tops: [TOP], top: TOP, root: `${TOP}/src` };
   assert.deepEqual(diffPlan({ ...base, panes: [pane("p2", "a", TOP, "hunk"), pane("p3", "b", TOP, "hunk")] }), { reuse: "p3", focus: true });
   assert.deepEqual(diffPlan({ ...base, panes: [pane("p2", "a", TOP, "hunk")] }), { open: ["terminal.open", { argv: ["hunk", "diff", "--watch"], folder: TOP, place: "tab" }] },
     "the pane beside the agent stays; the tab was asked for");
@@ -242,9 +243,9 @@ test("diffPlan tab: a diff pane in another tab comes to the front; else a new ta
 test("diffPlan with a tool that runs per file (delta): the pane showing the last file is replaced where it is", () => {
   const agent = pane("p1", "a", TOP, "claude"), old = pane("p2", "a", TOP, "git"), far = pane("p3", "b", TOP, "git");
   const argv = new Map([["t-p2", deltaArgv("a.ts")], ["t-p3", inShell(deltaArgv(null))]]);
-  const base = { tool: DELTA, argv, place: "right", tab: "a", pane: "p1", on: null, tops: [TOP], top: TOP, file: "src/b.ts" };
+  const base = { tool: DELTA, argv, place: "right", tab: "a", on: null, tops: [TOP], top: TOP, root: TOP, file: "src/b.ts" };
   assert.deepEqual(diffPlan({ ...base, panes: [agent, old] }), { replace: old, focus: false, open: ["pane.split", { direction: "right", pane: "p2", argv: deltaArgv("src/b.ts") }] });
-  assert.deepEqual(diffPlan({ ...base, panes: [agent] }).open, ["pane.split", { direction: "right", pane: "p1", argv: deltaArgv("src/b.ts") }], "the first one opens beside the focused pane");
+  assert.deepEqual(diffPlan({ ...base, panes: [agent] }).open, ["terminal.open", { argv: deltaArgv("src/b.ts"), folder: TOP, place: "right" }], "the first one opens beside the focused pane");
   assert.deepEqual(diffPlan({ ...base, untracked: true, panes: [agent] }).open[1].argv, deltaArgv("src/b.ts", true));
   assert.deepEqual(diffPlan({ ...base, file: null, panes: [agent, old] }).open[1].argv, deltaArgv(null), "the whole repo replaces a file's run too");
   assert.deepEqual(diffPlan({ ...base, place: "tab", panes: [agent, old, far] }), { replace: far, focus: true, open: ["pane.split", { direction: "right", pane: "p3", argv: deltaArgv("src/b.ts") }] });
@@ -252,17 +253,17 @@ test("diffPlan with a tool that runs per file (delta): the pane showing the last
 });
 
 test("diffPlan with a tool that takes no file (lazygit): its pane opens or stays, whatever file was asked for", () => {
-  const base = { tool: LAZYGIT, argv: NONE, place: "right", tab: "a", pane: "p1", on: null, tops: [TOP], top: TOP, file: "src/b.ts" };
-  assert.deepEqual(diffPlan({ ...base, panes: [pane("p1", "a", TOP, "claude")] }), { open: ["pane.split", { direction: "right", pane: "p1", argv: ["lazygit"] }] });
+  const base = { tool: LAZYGIT, argv: NONE, place: "right", tab: "a", on: null, tops: [TOP], top: TOP, root: TOP, file: "src/b.ts" };
+  assert.deepEqual(diffPlan({ ...base, panes: [pane("p1", "a", TOP, "claude")] }), { open: ["terminal.open", { argv: ["lazygit"], folder: TOP, place: "right" }] });
   assert.deepEqual(diffPlan({ ...base, panes: [pane("p1", "a", TOP, "claude"), pane("p2", "a", TOP, "lazygit")] }), { reuse: "p2", focus: false });
 });
 
 test("diffPlan skip: a pane that may not be replaced is planned as if it weren't there", () => {
   const agent = pane("p1", "a", TOP, "claude"), old = pane("p2", "a", TOP, "git"), far = pane("p3", "b", TOP, "git");
   const argv = new Map([["t-p2", deltaArgv("a.ts")], ["t-p3", inShell(deltaArgv(null))]]);
-  const base = { tool: DELTA, argv, place: "right", tab: "a", pane: "p1", on: null, tops: [TOP], top: TOP, file: "src/b.ts" };
+  const base = { tool: DELTA, argv, place: "right", tab: "a", on: null, tops: [TOP], top: TOP, root: TOP, file: "src/b.ts" };
   assert.deepEqual(diffPlan({ ...base, place: "tab", panes: [agent, old, far], skip: new Set(["p3"]) }), { open: ["terminal.open", { argv: deltaArgv("src/b.ts"), folder: TOP, place: "tab" }] });
-  assert.deepEqual(diffPlan({ ...base, panes: [agent, old], skip: new Set(["p2"]) }).open[1].pane, "p1");
+  assert.deepEqual(diffPlan({ ...base, panes: [agent, old], skip: new Set(["p2"]) }).open, ["terminal.open", { argv: deltaArgv("src/b.ts"), folder: TOP, place: "right" }]);
 });
 
 test("gitPlan: lazygit's pane comes to the front wherever it is; else a tab", () => {

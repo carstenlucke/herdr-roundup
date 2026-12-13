@@ -114,24 +114,26 @@ export function toolPanes(panes, argv, { tool, tab, on, tops, skip = null }) {
 
 // ── what showing a diff does ─────────────────────────────────────────────────────────────
 // place "right": the repo's pane of `tool` in the shown tab; without one, a pane opens right of
-// `pane`, the focused one. place "tab": the repo's pane in another tab; without one, a new tab.
+// the focused one (`terminal.open`), in `root`, the panel's folder: a split takes the split
+// pane's folder, and from a mod pane (a preview tab) the space's (live, Herdr 0.1.21), not the
+// repo's. Not `top`: the panel follows the focused pane, and would leave a subfolder for the
+// top. place "tab": the repo's pane in another tab; without one, a new tab in `top`.
 // A pane there is kept (`reuse`; the panel keeps the keyboard, a tab comes to the front) and
 // the tool is told the file afterwards, unless the tool needs a run of its own per file (file
 // "argv"): then the new run opens beside the old pane, which is closed (`replace`), so it
 // takes its place wherever the person put it.
-// A pane split with argv runs the program itself and closes when it ends (q); a tab's program
-// runs in Herdr's shell launcher, which leaves a shell in the tab afterwards. The tab gets no
+// A pane opened right with argv (split or terminal.open) runs the program itself and closes
+// when it ends (q, live); a tab's program runs in Herdr's shell launcher, which leaves a shell in the tab afterwards. The tab gets no
 // name: the tab bar then names it by what runs in it, the shell again after the program ended.
 // `skip`: panes not to count (one that may not be replaced: then it is planned as without it).
-export function diffPlan({ tool, place, panes, argv, tab, pane, on, tops, top, file = null, untracked = false, skip = null }) {
+export function diffPlan({ tool, place, panes, argv, tab, on, tops, top, root = top, file = null, untracked = false, skip = null }) {
   const { here, other } = toolPanes(panes, argv, { tool, tab, on, tops, skip });
   const shown = place === "tab" ? other : here, focus = place === "tab";
   const run = tool.argv({ top, file: tool.file === "argv" ? file : null, untracked });
   if (shown && tool.file !== "argv") return { reuse: shown.pane, focus };
   if (shown) return { replace: shown, focus, open: ["pane.split", { direction: "right", pane: shown.pane, argv: run }] };
   if (place === "tab") return { open: ["terminal.open", { argv: run, folder: top, place: "tab" }] };
-  // The split starts in the focused pane's folder, inside the repo: that is where the panel is.
-  return { open: pane ? ["pane.split", { direction: "right", pane, argv: run }] : ["terminal.open", { argv: run, folder: top, place: "right" }] };
+  return { open: ["terminal.open", { argv: run, folder: root, place: "right" }] };
 }
 
 // The git client: the repo's pane comes to the front, wherever it is; without one, a tab of its own.

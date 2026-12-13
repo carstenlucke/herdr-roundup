@@ -99,14 +99,14 @@ async function took(env, was) {
 }
 
 // ── a diff ───────────────────────────────────────────────────────────────────────────────
-// job: { ctx, on, tops, top, file, untracked, place, keep, tab, pane } (tab and pane: what was
-// focused when it was asked for: a second Shift-Space plans from the same tab as the first).
+// job: { ctx, on, tops, top, root, file, untracked, place, keep, tab, pane } (tab and pane: what
+// was focused when it was asked for: a second Shift-Space plans from the same tab as the first).
 export async function showDiff(env, job, stop, w = { killed: new Set() }) {
   const { ctx, on, tops, top, file, untracked, place, keep } = job;
   const tool = await env.tool();
   if (!tool || stop() || !env.current(ctx)) return;
   const io = { exec: env.exec, sleep: env.sleep, now: env.now, on, tops, stop };
-  const ask = { tool, place, tab: job.tab, pane: job.pane, on, tops, top, file, untracked };
+  const ask = { tool, place, tab: job.tab, on, tops, top, root: job.root ?? top, file, untracked };
   // A pane whose run was ended and is still shown isn't replaced again.
   const gone = (all) => new Set(all.filter((p) => w.killed.has(p.terminal)).map((p) => p.pane));
   const plan = async () => {
@@ -135,11 +135,15 @@ export async function showDiff(env, job, stop, w = { killed: new Set() }) {
     if (p.focus) env.run("pane.focus", { pane: p.reuse });
     return tell(env, tool, io, stop, { file, mark: null, wait: SHOWN_WAIT });
   }
+  // terminal.open right splits the pane focused then: in another tab than the one asked from
+  // (switched by hand meanwhile) nothing opens.
+  const right = p.open[0] === "terminal.open" && p.open[1].place === "right";
+  if (right && job.tab && env.focused()?.tab !== job.tab) return;
   // From here the panes change: what was begun is seen through, also when a newer request waits.
   const was = env.focused()?.pane ?? null;
   const before = new Set(all.map((x) => x.pane)), tabs = new Set(all.map((x) => x.tab));
   const run = p.open[1].argv;
-  const tab = p.replace ? p.replace.tab : p.open[1].place === "tab" ? null : (all.find((x) => x.pane === (p.open[1].pane ?? job.pane))?.tab ?? job.tab);
+  const tab = p.replace ? p.replace.tab : p.open[1].place === "tab" ? null : (env.focused()?.tab ?? job.tab);
   env.run(...p.open);
   const fresh = await until(env, SHOW_MS, () => { const { all: now, argv } = where(env); return opened(now, argv, { tool, run, on, tops, before, tabs, tab }); });
   if (p.replace) {

@@ -131,7 +131,7 @@ test("flow: A then B at once with hunk: one pane, and B is the file shown last",
   h.put("diff", { file: "a.ts" });
   h.put("diff", { file: "b.ts" });
   await h.drive();
-  assert.equal(h.w.runs.filter((r) => r === "pane.split").length, 1, "before, two hunk panes");
+  assert.equal(h.w.runs.filter((r) => r === "terminal.open").length, 1, "before, two hunk panes");
   assert.equal(h.w.navigated.at(-1)?.[1], "b.ts");
   assert.ok(!h.w.navigated.some(([, f]) => f === "a.ts"), "A was overtaken before it was told");
 });
@@ -153,7 +153,7 @@ test("flow: all changes, then a file at once: one hunk pane, told the file", asy
   h.put("diff", { file: null });
   h.put("diff", { file: "a.ts" });
   await h.drive();
-  assert.equal(h.w.runs.filter((r) => r === "pane.split").length, 1);
+  assert.equal(h.w.runs.filter((r) => r === "terminal.open").length, 1);
   assert.equal(h.w.navigated.at(-1)?.[1], "a.ts");
 });
 
@@ -197,6 +197,15 @@ test("flow: lazygit asked twice at once opens one tab; Shift-Space twice opens o
   await d.drive();
   assert.equal(d.w.runs.filter((r) => r === "terminal.open").length, 1, "the second plans from the tab it was asked in");
   assert.equal(d.w.navigated.at(-1)?.[1], "b.ts");
+});
+
+test("flow: a pane to open right of the focused one opens nowhere once another tab was chosen meanwhile", async () => {
+  const h = herdr();
+  h.tools(HUNK);
+  h.env.tool = async () => { h.w.tab = "elsewhere"; return HUNK; };
+  h.put("diff", { file: "a.ts", tab: "a" });
+  await h.drive();
+  assert.deepEqual(h.w.runs, [], "terminal.open would split the pane focused there");
 });
 
 test("flow: asked from the panel's keys, the panel takes the keyboard back once the new pane took it", async () => {
