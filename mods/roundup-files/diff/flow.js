@@ -38,7 +38,7 @@ export const boundedExec = (exec, after) => (cmd, args, opts = {}) =>
 // put(kind, job, start): start(task) runs task(env) in a task of the panel (cx.spawn) when the
 // worker isn't running; task returns once both places are empty.
 export function worker() {
-  const w = { wants: { diff: null, git: null }, seq: { diff: 0, git: 0 }, n: 0, busy: false, killed: new Set() };
+  const w = { wants: { diff: null, git: null }, seq: { diff: 0, git: 0 }, n: 0, busy: false, killed: new Set(), opened: null };
   async function loop(env) {
     try {
       for (;;) {
@@ -90,17 +90,29 @@ const holds = (all, x) => all.some((y) => y.pane === x.pane && y.terminal === x.
 
 // The panel asked from its keys keeps the keyboard: the pane just opened takes it once it shows
 // (some time after the command, longer for a slow tool), so the panel takes it back only then:
-// once the focused pane is another than `was` (at most 1.5 s), and a moment more.
-async function took(env, was) {
-  for (let i = 0; i < 30 && (env.focused()?.pane ?? null) === was; i++) await env.sleep(50);
+// once `pane` is the focused one (at most 1.5 s), and still a moment later. False when it never
+// was, or another one is by then (someone clicked elsewhere): the keyboard stays there.
+async function took(env, pane) {
+  const has = () => (env.focused()?.pane ?? null) === pane;
+  for (let i = 0; i < 30 && !has(); i++) await env.sleep(50);
+  if (!has()) return false;
   await env.sleep(KEEP_MS);
+  return has();
+}
+
+// The panel takes the keyboard back from `pane` for a request still current (keep).
+async function reclaim(env, job, stop, pane) {
+  if (await took(env, pane) && !stop() && env.current(job.ctx)) env.reclaim(job.ctx);
 }
 
 // ── a diff ───────────────────────────────────────────────────────────────────────────────
 // job: { ctx, on, tops, top, root, file, untracked, place, keep, tab, pane } (tab and pane: what
 // was focused when it was asked for: a second Shift-Space plans from the same tab as the first).
-export async function showDiff(env, job, stop, w = { killed: new Set() }) {
+export async function showDiff(env, job, stop, w = { killed: new Set(), opened: null }) {
   const { ctx, on, tops, top, file, untracked, place, keep } = job;
+  // A pane the request before opened for the panel's keys and left to this one, overtaken.
+  const handed = w.opened;
+  w.opened = null;
   const tool = await env.tool();
   if (!tool || stop() || !env.current(ctx)) return;
   const io = { exec: env.exec, sleep: env.sleep, now: env.now, on, tops, stop };
@@ -131,6 +143,8 @@ export async function showDiff(env, job, stop, w = { killed: new Set() }) {
   }
   if (!p.open) {
     if (p.focus) env.run("pane.focus", { pane: p.reuse });
+    // That pane took the keyboard from the panel: asked from its keys too, this one takes it back.
+    else if (keep && handed === p.reuse) await reclaim(env, job, stop, p.reuse);
     return tell(env, tool, io, stop, { file, mark: null, wait: SHOWN_WAIT });
   }
   // terminal.open right splits the pane focused then: in another tab than the one asked from
@@ -138,45 +152,54 @@ export async function showDiff(env, job, stop, w = { killed: new Set() }) {
   const right = p.open[0] === "terminal.open" && p.open[1].place === "right";
   if (right && job.tab && env.focused()?.tab !== job.tab) return;
   // From here the panes change: what was begun is seen through, also when a newer request waits.
-  const was = env.focused()?.pane ?? null;
   const before = new Set(all.map((x) => x.pane)), tabs = new Set(all.map((x) => x.tab));
   const run = p.open[1].argv;
   const tab = p.replace ? p.replace.tab : p.open[1].place === "tab" ? null : (env.focused()?.tab ?? job.tab);
   env.run(...p.open);
   const fresh = await until(env, SHOW_MS, () => { const { all: now, argv } = where(env); return opened(now, argv, { tool, run, on, tops, before, tabs, tab }); });
-  if (p.replace) {
-    const old = p.replace;
-    // Without the new pane nothing is swapped or ended: two panes rather than a lost diff.
-    if (!fresh) { if (!stop()) env.toast({ title: `The new ${tool.name} pane didn't show up`, body: "The last one stays.", level: "info", timeout: 3000 }); }
-    else {
-      // Asked again just before: in a tab, something else may run there by now. The answer may
-      // take a while, so both panes are looked at again after it: the new one still showing
-      // its run, the old one still the tool's with the start it had. run() answers nothing, and
-      // a swap Herdr refuses would still end the old run: unsure, neither happens.
-      const start = where(env).argv.get(old.terminal);
-      const ok = holds(env.panes(), old) && await replaceable(old, start, tool, env.foregroundOf);
-      const { all: now, argv } = where(env);
-      const oldHere = ok && holds(now, old) && JSON.stringify(argv.get(old.terminal)) === JSON.stringify(start) && shows(now.find((x) => x.pane === old.pane), start, tool);
-      const freshHere = holds(now, fresh) && sameRun(argv.get(fresh.terminal), run) && shows(now.find((x) => x.pane === fresh.pane), argv.get(fresh.terminal), tool);
-      if (oldHere && freshHere) {
-        // The two trade places and the old run ends, its pane with it. Herdr gives a closed
-        // pane's room to the one before it, now the new one: the pane keeps the place and the
-        // size the person gave it (ended where it stood, it would halve with every file).
-        env.run("pane.swap", { pane: fresh.pane, target: old.pane });
-        env.run("terminal.kill", { terminal: old.terminal });
-        w.killed.add(old.terminal);
-        await until(env, GONE_MS, () => !env.panes().some((x) => x.pane === old.pane));
-      }
+  // Without the new pane the step ends here: nothing swapped or ended (two panes rather than a
+  // lost diff), no focus, no keyboard taken back, no session told (one that came up by itself
+  // isn't this one's).
+  if (!fresh) {
+    if (p.replace && !stop()) env.toast({ title: `The new ${tool.name} pane didn't show up`, body: "The last one stays.", level: "info", timeout: 3000 });
+    return;
+  }
+  const old = p.replace;
+  let ended = false;
+  if (old) {
+    // Asked again just before: in a tab, something else may run there by now. The answer may
+    // take a while, so both panes are looked at again after it: the new one still showing
+    // its run, the old one still the tool's with the start it had. run() answers nothing, and
+    // a swap Herdr refuses would still end the old run: unsure, neither happens.
+    const start = where(env).argv.get(old.terminal);
+    const ok = holds(env.panes(), old) && await replaceable(old, start, tool, env.foregroundOf);
+    const { all: now, argv } = where(env);
+    const oldHere = ok && holds(now, old) && JSON.stringify(argv.get(old.terminal)) === JSON.stringify(start) && shows(now.find((x) => x.pane === old.pane), start, tool);
+    const freshHere = holds(now, fresh) && sameRun(argv.get(fresh.terminal), run) && shows(now.find((x) => x.pane === fresh.pane), argv.get(fresh.terminal), tool);
+    if (oldHere && freshHere) {
+      // The two trade places and the old run ends, its pane with it. Herdr gives a closed
+      // pane's room to the one before it, now the new one: the pane keeps the place and the
+      // size the person gave it (ended where it stood, it would halve with every file).
+      env.run("pane.swap", { pane: fresh.pane, target: old.pane });
+      env.run("terminal.kill", { terminal: old.terminal });
+      w.killed.add(old.terminal);
+      ended = true;
     }
   }
-  // The new pane takes the keyboard. Asked from the panel's keys, the panel takes it back a
-  // moment later; a pane replaced leaves it where it was, as a pane that is told does; a tab's
-  // gets it.
-  if (keep) { await took(env, was); env.reclaim(ctx); }
-  else if (!stop() && fresh) {
-    if (p.replace && p.focus) { if (holds(env.panes(), fresh)) env.run("pane.focus", { pane: fresh.pane }); }
-    else if (p.replace && job.pane && job.pane !== p.replace.pane) env.run("pane.focus", { pane: job.pane });
+  // The new pane takes the keyboard. Asked from the panel's keys, the panel takes it back once
+  // that pane has it, unless a newer request came: then that one does, if it is asked from the
+  // keys too and finds this pane. A pane replaced leaves the keyboard where it was, as a pane
+  // that is told does; a tab's gets it. Nothing is focused across a change by hand.
+  if (keep) {
+    if (stop()) w.opened = fresh.pane;
+    else await reclaim(env, job, stop, fresh.pane);
+  } else if (!stop() && old) {
+    const now = env.panes();
+    if (p.focus) { if (holds(now, fresh)) env.run("pane.focus", { pane: fresh.pane }); }
+    else if (job.pane && job.pane !== old.pane && now.some((x) => x.pane === job.pane) && env.focused()?.pane === fresh.pane) env.run("pane.focus", { pane: job.pane });
   }
+  // The next request plans only once the old pane is gone (one still shown isn't ended again).
+  if (ended) await until(env, GONE_MS, () => !env.panes().some((x) => x.pane === old.pane));
   return tell(env, tool, io, stop, { file, mark, wait: FRESH_WAIT });
 }
 

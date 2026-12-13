@@ -147,7 +147,7 @@ test("flow: an old run that goes late is waited for, and the next request doesn'
   }
 });
 
-test("flow: A then B at once with hunk: one pane, and B is the file shown last", async () => {
+test("flow: A then B at once with hunk (B before A's run): one pane, and B is the file shown last", async () => {
   const h = herdr({ register: 800 });
   h.tools(HUNK);
   h.put("diff", { file: "a.ts" });
@@ -236,4 +236,44 @@ test("flow: asked from the panel's keys, the panel takes the keyboard back once 
   h.put("diff", { file: "a.ts", keep: true });
   await h.drive();
   assert.equal(h.w.reclaimed, 1);
+});
+
+// B comes after A's run, before A's pane shows (A opens at 0, its pane shows at 300 ms).
+const afterRun = (h, job) => [[100, () => { assert.ok(h.w.runs.length, "A ran already"); h.put("diff", job); }]];
+
+test("flow: no new pane, asked from the keys: the step ends, no keyboard taken back, no session told", async () => {
+  for (const tool of [HUNK, DELTA]) {
+    const h = herdr({ show: null, old: ["other"] });
+    h.tools(tool);
+    if (tool === DELTA) { h.w.panes.push({ pane: "pd", tab: "a", terminal: "td", cwd: TOP, program: { key: "git", name: "Git", shell: false } }); h.w.argv.set("td", deltaArgv("a.ts")); }
+    h.put("diff", { file: "b.ts", keep: true });
+    const took = await h.drive();
+    assert.equal(h.w.reclaimed, 0, `${tool.id}: someone may have clicked into another pane meanwhile`);
+    assert.deepEqual(h.w.navigated, [], `${tool.id}: a session that came up by itself isn't told`);
+    assert.ok(took < SHOW_MS + 1000, `${tool.id}: ${took} ms, not on through the keyboard's wait`);
+  }
+});
+
+test("flow: B after A's run, before its pane shows: one pane, B shown, and one keyboard taken back only when B asks from the keys", async () => {
+  for (const keep of [true, false]) {
+    const h = herdr({ register: 800 });
+    h.tools(HUNK);
+    h.put("diff", { file: "a.ts", keep: true });
+    await h.drive(30000, afterRun(h, { file: "b.ts", keep }));
+    assert.equal(h.w.runs.filter((r) => r === "terminal.open").length, 1, "B waited for A's pane");
+    assert.equal(h.w.navigated.at(-1)?.[1], "b.ts");
+    assert.ok(!h.w.navigated.some(([, f]) => f === "a.ts"));
+    assert.equal(h.w.reclaimed, keep ? 1 : 0, keep ? "B takes it back from the pane A opened" : "A was overtaken, B was asked from a button");
+  }
+});
+
+test("flow: all changes, then a file after the run: B waits for the new session (old one there, new after 3 s)", async () => {
+  const h = herdr({ register: 3000, old: ["old"] });
+  h.tools(HUNK);
+  h.put("diff", { file: null });
+  await h.drive(30000, afterRun(h, { file: "a.ts" }));
+  assert.equal(h.w.runs.filter((r) => r === "terminal.open").length, 1);
+  const told = h.w.navigated.filter(([, f]) => f === "a.ts");
+  assert.ok(told.some(([id]) => id.startsWith("s-")), "the new session is told");
+  assert.ok(told.every(([, , t]) => t >= 3000), "not before it registered");
 });
