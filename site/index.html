@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Herdr Roundup</title>
-<meta name="description" content="A layout for Herdr App: spaces that show where each repo stands, a files panel with git built in, a preview for every file, each agent's context and your plan's 5-hour and weekly limits, and updates through your agent.">
+<meta name="description" content="A layout for Herdr App: spaces that show where each repo stands, a files panel with git built in, diffs beside the agent, a preview for every file, each agent's context and your plan's 5-hour and weekly limits, and updates through your agent.">
 <meta property="og:title" content="Herdr Roundup">
 <meta property="og:description" content="A layout for Herdr App, quieter and more telling.">
 <meta property="og:image" content="https://carstenlucke.github.io/herdr-roundup/img/og.png">
@@ -44,7 +44,7 @@
       </nav>
     </div>
     <div>
-      <p class="sub">Herdr Roundup is a layout for <a href="https://herdr.dev">Herdr App</a> that gathers your herd in one window, quieter and more telling. <b>Every space shows where its repo stands</b>, files open in a real preview, <b>each agent's pane shows how full its context is</b> and, on a subscription, where your 5-hour and weekly limits stand, and a new release installs through your agent.</p>
+      <p class="sub">Herdr Roundup is a layout for <a href="https://herdr.dev">Herdr App</a> that gathers your herd in one window, quieter and more telling. <b>Every space shows where its repo stands</b>, files open in a real preview, changes open as a diff beside the agent, <b>each agent's pane shows how full its context is</b> and, on a subscription, where your 5-hour and weekly limits stand, and a new release installs through your agent.</p>
       <div class="cta">
         <a class="pill" href="#install">Install Herdr Roundup</a>
         <a class="ghost" href="https://github.com/carstenlucke/herdr-roundup">View on GitHub <span class="arrow">→</span></a>
@@ -59,6 +59,7 @@
         <figure class="slide" aria-roledescription="slide"><img draggable="false" src="img/hero-quicklook.webp" width="1920" height="1200" alt="The agent card open under the badge of search-filters: Claude Code working on the left, Codex done above a shell on the right, and the card's map of those three panes" data-title="Who works where" data-text="Rest the pointer on a space's agent badge: its agents by tab, with their status and a map of the tab's panes."></figure>
         <figure class="slide" aria-roledescription="slide"><img draggable="false" src="img/hero-limits.webp" width="1920" height="1200" alt="Claude Code's pane header with 41%, 5h 78% with a warning sign and wk 41%, and its card open: the context in use, the 5-hour and the weekly limit with when each resets" data-title="Context and plan limits" data-text="Each agent's pane shows how full its context is and, on a subscription, your 5-hour and weekly limits: exact, through the agent's integration."></figure>
         <figure class="slide" aria-roledescription="slide"><img draggable="false" src="img/hero-files-changed.webp" width="1920" height="1200" alt="The files panel showing only the changed files" data-title="Only what changed" data-text="The files panel lists exactly what git status lists, with lines added and removed."></figure>
+        <figure class="slide" aria-roledescription="slide"><img draggable="false" src="img/hero-diff-hunk.webp" width="1920" height="1200" alt="Claude Code working beside hunk, which shows the diff of the file selected in the files panel's Changed view" data-title="Diffs beside the agent" data-text="Space on a changed file opens its diff right beside the agent, in hunk, delta or lazygit."></figure>
         <figure class="slide" aria-roledescription="slide"><img draggable="false" src="img/hero-preview-tab.webp" width="1920" height="1200" alt="package.json in a preview tab as a JSON tree" data-title="A preview for every file" data-text="Markdown, PDF, pictures, CSV, JSON and code, in a floating window or a tab of their own."></figure>
         <figure class="slide" aria-roledescription="slide"><img draggable="false" src="img/hero-update.webp" width="1920" height="1200" alt="The update menu under the logo, offering the next version" data-title="Updates through your agent" data-text="A new release shows on the logo; your agent installs it after asking you."></figure>
       </div>
@@ -81,7 +82,7 @@
   </div>
   <div class="herd-notes">
     <div><b>Spaces with their state</b><span>Repo, branch, ahead and behind, uncommitted changes and how many agents work there. <a href="#spaces">More</a></span></div>
-    <div><b>Files with git built in</b><span>All files or only the changed ones, with lines added and removed, and search across folders you haven't opened. <a href="#files">More</a></span></div>
+    <div><b>Files with git built in</b><span>All files or only the changed ones, with lines added and removed, a diff of each beside the agent, and search across folders you haven't opened. <a href="#files">More</a></span></div>
     <div><b>A preview for every file</b><span>Markdown, PDF, pictures, CSV, JSON and code, in a floating window or a tab of their own. <a href="#preview">More</a></span></div>
     <div><b>Context and plan limits</b><span>How full each agent's context is and, on a subscription, the 5-hour and weekly limits, exact through each agent's integration. <a href="#context">More</a></span></div>
   </div>
@@ -93,16 +94,17 @@
     <a href="#spaces"><span>01</span>Spaces at a glance</a>
     <a href="#files"><span>02</span>Files with git built in</a>
     <a href="#changed"><span>03</span>Only what changed</a>
-    <a href="#search"><span>04</span>Search and links</a>
-    <a href="#preview"><span>05</span>A preview for every file</a>
-    <a href="#panes"><span>06</span>Panes with names</a>
-    <a href="#context"><span>07</span>Each agent's context</a>
-    <a href="#limits"><span>08</span>Your plan's limits</a>
-    <a href="#integrations"><span>09</span>Integrations</a>
-    <a href="#closing"><span>10</span>Closing asks when it matters</a>
-    <a href="#updates"><span>11</span>Updates through your agent</a>
-    <a href="#install"><span>12</span>Install</a>
-    <a href="#questions"><span>13</span>Questions</a>
+    <a href="#diff"><span>04</span>Diffs beside the agent</a>
+    <a href="#search"><span>05</span>Search and links</a>
+    <a href="#preview"><span>06</span>A preview for every file</a>
+    <a href="#panes"><span>07</span>Panes with names</a>
+    <a href="#context"><span>08</span>Each agent's context</a>
+    <a href="#limits"><span>09</span>Your plan's limits</a>
+    <a href="#integrations"><span>10</span>Integrations</a>
+    <a href="#closing"><span>11</span>Closing asks when it matters</a>
+    <a href="#updates"><span>12</span>Updates through your agent</a>
+    <a href="#install"><span>13</span>Install</a>
+    <a href="#questions"><span>14</span>Questions</a>
   </nav>
 
   <div class="md">
@@ -139,14 +141,29 @@
       <div class="side">
         <div>
           <p><b>Changed</b> lists exactly what <code>git status</code> lists, deleted files included, as a tree with every folder open. The switch carries the count, so you see how much an agent touched before you look. A deleted file shows struck through; an untracked folder is one row that opens from disk.</p>
-          <p>Large repos stay fast: Changed shows the first 2,000 paths, and the panel says when it cuts a list short. Whether you look at All or Changed stays after a restart.</p>
+          <p>Large repos stay fast: Changed shows the first 2,000 paths, and the panel says when it cuts a list short. The <b>Changes</b> button at the right of the tab bar opens the panel in this view, <b>Files</b> in All, and each space keeps the one you left it in.</p>
         </div>
         <figure class="crop"><button class="zoom" type="button"><img src="img/files-changed.webp" width="384" height="600" alt="The files panel in Changed: only the five changed files, every folder open"></button></figure>
       </div>
     </section>
 
+    <section id="diff">
+      <h2><i>04</i>Diffs beside the agent</h2>
+      <p>In Changed, <kbd>Space</kbd> on a file <b>opens its diff in a pane right beside the agent</b>, a deleted file's too. The panel keeps the keyboard, so <kbd>↓</kbd> and <kbd>Space</kbd> walk through everything the agent touched. <kbd>Shift</kbd>+<kbd>Space</kbd>, or <b>Show diff in tab</b> in the menu, uses a tab of its own. Two buttons beside the search open the diff pane for the whole repo, and lazygit.</p>
+      <p>The diff runs in a terminal program you choose: <b>Diff tool</b> in the layout's card under Settings → Look offers Automatic, hunk, delta and lazygit. Automatic takes the first one installed.</p>
+      <p>Roundup installs none of them. Where the chosen tool is missing, the first one installed stands in and a note says how to get yours; that also holds for a space on another machine.</p>
+      <h3>hunk: live, and it follows your selection</h3>
+      <p><a href="https://hunk.dev">hunk</a> <b>follows the working tree</b>: a file an agent writes shows up as it changes, and the pane jumps to the file you pick in the panel.</p>
+      <figure class="crop"><button class="zoom" type="button"><img src="img/diff-hunk.webp" width="1018" height="830" alt="hunk in a pane beside the files panel in Changed: the diff of src/search/facets.ts, the file selected in the panel, with the next file below it"></button></figure>
+      <h3>lazygit: review, stage, commit</h3>
+      <p><a href="https://github.com/jesseduffield/lazygit">lazygit</a> refreshes by itself. You pick the file in its own list, where you can stage and commit it too. The second button beside the search opens it in a tab at any time, whichever diff tool you chose.</p>
+      <figure class="crop"><button class="zoom" type="button"><img src="img/diff-lazygit.webp" width="1018" height="830" alt="lazygit in the same pane: its Files view with facets.ts selected and that file's unstaged changes below"></button></figure>
+      <h3>delta: git's diff, your settings</h3>
+      <p><a href="https://github.com/dandavison/delta">delta</a> shows <b>one file per run</b>, with your own delta settings from your git config. Pick another file and the new diff takes the pane's place and width.</p>
+    </section>
+
     <section id="search">
-      <h2><i>04</i>Search, and where links point</h2>
+      <h2><i>05</i>Search, and where links point</h2>
       <p><b>Search covers folders you haven't opened yet.</b> By default it reads git's files, so <code>node_modules</code> and other ignored folders stay out; the switch at the end of the field searches the disk instead. Matches show as a tree, names that match first.</p>
       <p><b>Symlinks are marked:</b> the name in italics with a small arrow after it. Rest the pointer on the arrow and it says where the link points. A link whose target is missing has a dimmed name and a red arrow.</p>
       <div class="pair">
@@ -156,7 +173,7 @@
     </section>
 
     <section id="preview">
-      <h2><i>05</i>A preview for every file</h2>
+      <h2><i>06</i>A preview for every file</h2>
       <p><b>Double-click a file</b>, or press <kbd>Space</kbd>, and it opens in a window over the layout. While the window is open it follows the selection in the files panel. Drag it by its header; it opens where you left it.</p>
       <figure class="crop"><button class="zoom" type="button"><img src="img/float.webp" width="944" height="765" alt="The floating preview showing a rendered README over the panes"></button></figure>
       <p style="margin-top:30px"><b>Cmd-double-click</b> (Ctrl on Windows and Linux) or <kbd>Enter</kbd> opens the file in a tab of its own. A file that already has a tab brings that tab to the front. <b>⋯</b> opens it in your editor, with the default app, or reveals it.</p>
@@ -171,14 +188,14 @@
     </section>
 
     <section id="panes">
-      <h2><i>06</i>Panes with names</h2>
+      <h2><i>07</i>Panes with names</h2>
       <p>Every pane has a header: the program's icon, the pane's name, the terminal's id in a small chip (<code>t7</code>), its folder and the agent's status. <b>Double-click the chip</b> to copy the id, handy when one agent should talk to another.</p>
       <figure class="crop"><button class="zoom" type="button"><img src="img/pane-header.webp" width="642" height="120" alt="A pane header: Reviewer, the id t7, the folder, a spinner and the buttons rename, split right, split down, zoom and close"></button></figure>
       <p style="margin-top:30px"><b>Give a pane a name of your own</b>: double-click its name, or the pencil that appears on hover, and Herdr asks for it. The name stays with the pane, also after a restart; an empty one goes back to the program's. On hover the header also splits, zooms and closes the pane.</p>
     </section>
 
     <section id="context">
-      <h2><i>07</i>Each agent's context</h2>
+      <h2><i>08</i>Each agent's context</h2>
       <p>A Claude Code, Codex, pi or opencode pane shows in its header <b>how much of its context window is in use</b>: a small bar, the percent and, where the agent tells them, the tokens. No more typing <code>/context</code> or <code>/status</code> to find out; at 65&nbsp;% the bar turns yellow, at 80&nbsp;% red, with a warning sign beside the number. <b>Hover it</b> for what the agent tells: the tokens free, the model, and when it was read.</p>
       <figure class="crop" style="max-width:388px"><button class="zoom" type="button"><img src="img/context.webp" width="388" height="210" alt="Claude Code's pane header with 41% 412k / 1M, and its card: 412k of 1M in use, 588k free, the model and when it was read"></button></figure>
       <p style="margin-top:30px">For exact numbers switch on each agent's integration once, in the menu under the logo (<a href="#integrations">below</a>): Claude Code's status line then passes on its own numbers, Codex's title carries the thread id, and pi and opencode get a small extension or plugin that writes down their own. Without them Claude Code shows its tokens, Codex its numbers when Herdr started it, and pi the share its footer shows, rounded and marked with <code>~</code>, without tokens; opencode needs its plugin. The card says when its agent lacks the integration. An idle Claude Code session above 200k says when it will likely be compacted.</p>
@@ -186,14 +203,14 @@
     </section>
 
     <section id="limits">
-      <h2><i>08</i>Your plan's limits</h2>
+      <h2><i>09</i>Your plan's limits</h2>
       <p>On a subscription, a Claude Code or Codex pane shows beside the context <b>where the 5-hour and the weekly limit stand</b>: <code>5h 78%</code>, <code>wk 41%</code>. From 70&nbsp;% a warning sign comes before the number, red from 90&nbsp;%, a no-entry sign at 100&nbsp;%. The limits are your account's, so every pane of an agent shows the same, as of the last answer in any of them. <b>Hover</b> for when each window resets, and whether you are ahead of it: the tick on the bar is how much of the window's time has passed.</p>
       <figure class="crop" style="max-width:408px"><button class="zoom" type="button"><img src="img/limits.webp" width="408" height="320" alt="Claude Code's pane header with 41%, 5h 78% with a warning sign and wk 41%, and its card: below the context, Limits as of 14:02, 5-hour 78% resets in 1h 35m, Weekly 41% resets Tue 08:48, and a note that at this pace the 5-hour limit runs out about 15:00, 37m before it resets"></button></figure>
       <p style="margin-top:30px">Codex needs nothing for this. Claude Code tells its limits only to its status line, so they come with the same integration as its context window. With an API key there are no windows and nothing is shown; pi and opencode don't pass the limits on.</p>
     </section>
 
     <section id="integrations">
-      <h2><i>09</i>Integrations, switched in the menu</h2>
+      <h2><i>10</i>Integrations, switched in the menu</h2>
       <div class="side wide">
         <div>
           <p>The exact numbers come from the agents themselves, through a small integration each. Each one changes your agent's own setup, so none is on until you say so: click the logo or the name at the top left, and under <b>Agent integrations</b> tick the agents you want.</p>
@@ -205,7 +222,7 @@
     </section>
 
     <section id="closing">
-      <h2><i>10</i>Closing asks when it matters</h2>
+      <h2><i>11</i>Closing asks when it matters</h2>
       <p>You choose when closing a tab or a pane asks first: <b>Never</b>, <b>While an agent works</b> (the default) or <b>Always</b>. Tabs have the choice in their right-click menu, panes in the terminal's. <kbd>cmd-w</kbd> closes the tab, <kbd>cmd-shift-w</kbd> the focused pane, both through your choice.</p>
       <div class="stack">
         <figure class="crop"><button class="zoom" type="button"><img src="img/close-menu.webp" width="520" height="290" alt="The tab's right-click menu with Ask before closing a tab: Never, While an agent works, Always"></button></figure>
@@ -215,7 +232,7 @@
     </section>
 
     <section id="updates">
-      <h2><i>11</i>Updates through your agent</h2>
+      <h2><i>12</i>Updates through your agent</h2>
       <div class="side wide">
         <div>
           <p>The installed version sits under the name at the top left. <b>Once a day</b> the layout asks GitHub for its latest release: a plain request with a generic name, so GitHub sees nothing but your IP address.</p>
@@ -227,7 +244,7 @@
     </section>
 
     <section id="install">
-      <h2><i>12</i>Install</h2>
+      <h2><i>13</i>Install</h2>
       <p>Herdr Roundup needs <a href="https://herdr.dev">Herdr App</a>. The easiest way in is your agent: paste this into it.</p>
       <div class="box">
         <div class="line"><code>Read ~/.config/herdr-app/AGENTS.md, then add this layout: https://github.com/carstenlucke/herdr-roundup/tree/main</code><button class="copy" type="button">Copy</button></div>
@@ -242,7 +259,7 @@
     </section>
 
     <section id="questions">
-      <h2><i>13</i>Questions</h2>
+      <h2><i>14</i>Questions</h2>
       <details id="mods"><summary>Which nine mods come with it?</summary>
         <ul>
           <li><code>roundup-workspace-chrome</code>: the sheep, the name and the version at the top left, the update check, and the agent integrations' switches.</li>

@@ -51,7 +51,7 @@ test("preview.py: the poster shows its features, the two cut-outs and no card ov
   const dir = stubHome();
   try {
     const plain = draw(dir), poster = draw(dir, "poster");
-    for (const f of ["Spaces with git state", "Files with git built in", "A preview for every file", "Agent integrations in the menu",
+    for (const f of ["Spaces with git state", "Files with git built in", "A preview for every file", "Live diffs beside the agent",
       "Every agent, by tab and pane", "Context and plan limits"]) {
       assert.ok(poster.includes(`>${f}</text>`), f);
       assert.ok(!plain.includes(`>${f}</text>`), `Settings' window: ${f}`);

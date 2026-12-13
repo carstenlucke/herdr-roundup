@@ -1,0 +1,50 @@
+╶─[1]─Status───────────────────────────────────────────────────────────────╴
+[1m[32m╭─[2]─Files [0m- Worktrees - Submodules[1m[32m───────────────────────────────────────╮
+│[0m▼ /                                                                       [1m[32m│
+│[0m  ▼ src                                                                   [1m[32m│
+│[0m    ▼ search                                                              [1m[32m│
+│[39m[48;2;47;61;82m       [31mM[39m facets.ts                                                        [32m[49m│
+│[0m       [31mM[39m query.ts                                                         [1m[32m│
+│[0m    ▼ ui                                                                  [1m[32m│
+│[0m      [31m??[39m FilterChip.tsx                                                   [1m[32m│
+│[0m       [31mM[39m ResultsHeader.tsx                                                [1m[32m│
+│[0m  ▼ test                                                                  [1m[32m│
+│[0m    [31m??[39m facets.test.ts                                                     [1m[32m│
+│[0m                                                                          [1m[32m│
+╰──────────────────────────────────────────────────────────────────4 of 10─╯
+[0m╶─[3]─[32mLocal branches [39m- Remotes - Tags───────────────────────────────1 of 2─╴
+╶─[4]─[32mCommits [39m- Reflog──────────────────────────────────────────────1 of 1─╴
+╶─[5]─Stash─────────────────────────────────────────────────────────0 of 0─╴
+╭─[0]─Unstaged changes─────────────────────────────────────────────────────╮
+│[1mdiff --git a/src/search/facets.ts b/src/search/facets.ts[0m                  ▐
+│[1mindex fcc7bed..639c7f1 100644[0m                                             ▐
+│[1m--- a/src/search/facets.ts[0m                                                ▐
+│[1m+++ b/src/search/facets.ts[0m                                                ▐
+│[36m@@ -1,6 +1,7 @@[39m                                                           ▐
+│ import type { Hit } from "./index";                                      ▐
+│                                                                          ▐
+│ export type Facets = Map<string, Map<string, number>>;                   │
+│[32m+export type Filters = Record<string, string[]>;[39m                          │
+│                                                                          │
+│ function bump(counts: Facets, field: string, value: string) {            │
+│   const m = counts.get(field) ?? new Map();                              │
+│[36m@@ -8,8 +9,28 @@[39m function bump(counts: Facets, field: string, value:      │
+│string) {                                                                 │
+│   counts.set(field, m);                                                  │
+│ }                                                                        │
+│                                                                          │
+│[31m-export function facetCounts(hits: Hit[]): Facets {[39m                       │
+│[31m-  const counts: Facets = new Map();[39m                                      │
+│[31m-  for (const hit of hits) bump(counts, "brand", hit.brand);[39m              │
+╰──────────────────────────────────────────────────────────────────────────╯
+╭─Command log──────────────────────────────────────────────────────────────╮
+│[36mYou can hide/focus this panel by pressing '@'[39m                             │
+│                                                                          │
+│                                                                          │
+│                                                                          │
+│                                                                          │
+│                                                                          │
+│                                                                          │
+│                                                                          │
+╰──────────────────────────────────────────────────────────────────────────╯
+[34mStage: <space> | Commit: c | Edit: e | Stash: s | Discard: d | …[39m     v0.67.0

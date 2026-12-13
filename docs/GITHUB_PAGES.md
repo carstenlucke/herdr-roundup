@@ -8,6 +8,8 @@ The project page: https://carstenlucke.github.io/herdr-roundup/
 - The pictures come from `scripts/preview.py`: each is a scene of the same drawn window, cropped to one feature. `scripts/site.sh` renders them all into `site/img/` (needs `python3`, `rsvg-convert`, `cwebp`, and Herdr App installed for its program icons). So they are made locally and committed, never in CI. It draws everything into a temporary folder first and replaces `site/img/` only when all pictures are done; `og.png` is the picture a shared link shows (PNG, which link previews widely support).
 - Without a scene (or with the scene `window`), `preview.py` draws the bare window: `layouts/Herdr-Roundup.svg`, the picture Settings shows, and what `site.sh` uses for `window.webp` and `og.png`. `poster` instead puts the window (Claude Code beside a diff) under the name, the claim and a small grid of features, with two numbered cut-outs beside it (a space's agents, the context and plan limits), only for `preview.png` (README, RECIPE, herdr.dev); it is no scene, so `--scenes` and `site.sh` leave it out. Keep it that way (tests/CATALOG.md LAY-21).
 
+- The diff scenes (`diff-hunk`, `diff-lazygit`) and the poster draw a terminal program's screen from `scripts/preview-hunk.ansi` and `scripts/preview-lazygit.ansi`. `scripts/preview-diff.sh` takes both again (needs `git`, `tmux`, `hunk`, `lazygit`): it builds the made-up repo the pictures are about, checks that its change is the one the side panel shows, and keeps each tool's screen. Run it only when a tool's look or that change should be taken again.
+
 ## Publishing
 
 Only by hand. Nothing happens on push, merge or release.

@@ -26,6 +26,7 @@ The layout is called `Herdr-Roundup`: Herdr's Settings show a layout by its file
 | `site/` | The project's web page (GitHub Pages): `index.html`, `style.css` and its pictures in `site/img/` |
 | `scripts/preview.py` | Draws the layout's preview picture for Settings, with `poster` README's `preview.png`, and with a scene name the site's pictures |
 | `scripts/site.sh` | Redraws `site/img/` (needs `python3`, `rsvg-convert`, `cwebp` and Herdr App installed) |
+| `scripts/preview-diff.sh` | Takes hunk's and lazygit's screens again for the pictures' diff pane (`scripts/preview-*.ansi`; needs `git`, `tmux`, `hunk`, `lazygit`) |
 | `.github/workflows/pages.yml` | Publishes `site/` to GitHub Pages, only when run by hand |
 | `scripts/build-icons.mjs` | Regenerates `roundup-files`' icons from a pinned release of Symbols (needs `curl`, `unzip`, Node) |
 | `THIRD_PARTY_NOTICES.md` | Other people's work in this repo (icons, adapted code) and their licences |

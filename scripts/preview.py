@@ -2,7 +2,8 @@
 # no one's real spaces, paths or sessions. Sizes come from layouts/Herdr-Roundup.json and
 # the roundup- mods, colors from the graphite theme. The active tab has Claude Code (working) on
 # the left, Codex (done) above a shell on the right, the side panel shows roundup-files (with a symlink, AGENTS.md), and roundup-preview's floating window shows the
-# project's README. Run from the repo:
+# project's README. The diff scenes and the poster have a diff pane in Codex's and the shell's
+# place: hunk or lazygit, their screens taken by scripts/preview-diff.sh. Run from the repo:
 #   python3 scripts/preview.py . layouts/Herdr-Roundup.svg
 #   rsvg-convert -z 2 layouts/Herdr-Roundup.svg -o preview.png
 # Settings shows the SVG: the bare window, as it is without a scene (or with the scene "window").
@@ -18,7 +19,7 @@
 import base64, json, os, re, sys
 from html import escape
 
-SCENES = ["spaces", "quicklook", "files", "files-changed", "search", "symlink", "pane-header", "context", "context-pi", "limits",
+SCENES = ["spaces", "quicklook", "files", "files-changed", "diff-hunk", "diff-lazygit", "search", "symlink", "pane-header", "context", "context-pi", "limits",
           "close-menu", "close-confirm", "update", "integrations", "integrations-confirm", "preview-tab", "float"]
 if sys.argv[1:] == ["--scenes"]:
     print("\n".join(SCENES))
@@ -32,6 +33,11 @@ POSTER = sys.argv[3:4] == ["poster"]
 SCENE = sys.argv[3] if len(sys.argv) > 3 and not POSTER else "window"
 if SCENE != "window" and SCENE not in SCENES:
     sys.exit(f"preview.py: unknown scene {SCENE!r}; the scenes are: window, {', '.join(SCENES)}")
+# The diff pane's tool: a diff scene's, and hunk in the poster. The side panel's view: the diff
+# scenes and files-changed pick Changed (the tab bar's Changes button is lit then), the search
+# scene types into the search field.
+DIFF = {"diff-hunk": "hunk", "diff-lazygit": "lazygit"}.get(SCENE, "hunk" if POSTER else None)
+VIEW = {"files-changed": "changed", "diff-hunk": "changed", "diff-lazygit": "changed", "search": "search"}.get(SCENE, "all")
 LAYOUT = json.load(open(f"{REPO}/layouts/Herdr-Roundup.json"))
 VERSION = LAYOUT["version"]
 # Program icons come from the install, as Herdr draws them.
@@ -48,6 +54,10 @@ T = {
     "ansi1": "#dc8c95", "ansi2": "#a6bd91", "ansi3": "#d8be87", "ansi4": "#96b2d7",
     "ansi5": "#b5a2ce", "ansi6": "#8cbdc3", "ansi8": "#818793",
 }
+# The terminal's sixteen colors for a program that names them by number (lazygit): the theme's,
+# black and white from its chrome, the bright ones as the plain ones.
+ANSI16 = ["#2c2e31", T["ansi1"], T["ansi2"], T["ansi3"], T["ansi4"], T["ansi5"], T["ansi6"], T["terminal"],
+          T["ansi8"], T["ansi1"], T["ansi2"], T["ansi3"], T["ansi4"], T["ansi5"], T["ansi6"], T["foreground"]]
 UI = "Helvetica Neue, Helvetica, Arial, sans-serif"
 MONO = "JetBrains Mono, JetBrainsMono NFM, Menlo, monospace"
 
@@ -60,6 +70,9 @@ ICON = {
     "files": '<path d="M20 7h-3a2 2 0 0 1-2-2V2"/><path d="M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l4 4v10a2 2 0 0 1-2 2Z"/><path d="M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h9.8"/>',
     "compare": '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M11 18H8a2 2 0 0 1-2-2V9"/>',
     "search": '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/>',
+    # roundup-files' diff.svg and commit.svg: the diff pane's and lazygit's buttons beside the search.
+    "diff": '<rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M12 4v16M6 12h3.5M7.75 10.25v3.5M14.5 12H18"/>',
+    "commit": '<circle cx="12" cy="12" r="3.5"/><path d="M12 3v5.5M12 15.5V21"/>',
     "sidebar": '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9.5 4v16"/>',
     "settings": '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>',
     "bot": '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4"/><circle cx="9" cy="14" r="1" fill="currentColor"/><circle cx="15" cy="14" r="1" fill="currentColor"/>',
@@ -421,9 +434,10 @@ for name in ["CONTRIBUTING.md", "query.ts", "package.json"]:
     else:
         text(tx_, 25.5, name, 13, "muted")
     tx_ += tw(name, 13)
-# The panel buttons (26px, 8px sides, 14px icon, 5px gap), 3px apart, 10px from the edge; Files is on.
+# The panel buttons (26px, 8px sides, 14px icon, 5px gap), 3px apart, 10px from the edge: both show
+# roundup-files, Files in All and Changes in Changed, and the one of the shown view is on.
 bx = W - 10
-for name, label, glyph, on in reversed([("files", "Files", "files", True), ("changes", "Changes", "compare", False)]):
+for name, label, glyph, on in reversed([("files", "Files", "files", VIEW != "changed"), ("changes", "Changes", "compare", VIEW == "changed")]):
     bw = 8 + 14 + 5 + tw(label, 12) + 8
     bx -= bw
     if on:
@@ -654,44 +668,77 @@ if SCENE == "context-pi":
         [("~/code/atlas-search-filters (search-filters)", D, 400)],
         [("↑48k ↓3.1k R41k $0.042 34.2%/272k (auto)", D, 400)],
     ], h=CH, meter=(None, 272_000, 34.2))
-elif POSTER:
-    # hunk (a terminal diff viewer) on the working tree's change, the tab's whole height. Drawn
-    # from scripts/preview-hunk.ansi: `hunk patch <patch> --mode unified` in a 76 x 50 tmux window,
-    # kept with `tmux capture-pane -p -e`, the title put as `hunk diff` words it ("<repo> working
-    # tree"). Only 24-bit colors in it: each cell in its own colors, 13px wide 0.6 em, 21px high;
-    # block and rule characters drawn as shapes, so they join from row to row as in a terminal.
-    pane(RX, RW, "shell", "hunk", "t9", None, False, [], [])
+elif DIFF:
+    # The diff pane: hunk or lazygit on the working tree's change, the tab's whole height, as
+    # scripts/preview-diff.sh took them (76 x 50, `tmux capture-pane -p -e`). Each cell in its own
+    # colors, 13px wide 0.6 em, 21px high; block, rule and frame characters drawn as shapes, so
+    # they join from row to row as in a terminal.
+    pane(RX, RW, "shell", DIFF, "t9", None, False, [], [])
     CW = 13 * 0.6
+    def sgr(p, st):
+        # One SGR sequence's parameters applied to st: fg, bg (None: the terminal's), bold, underline.
+        while p:
+            c = int(p[0] or 0)
+            if c in (38, 48) and p[1:2] == ["2"]:
+                st["fg" if c == 38 else "bg"] = "#%02x%02x%02x" % tuple(int(v) for v in p[2:5])
+                p = p[5:]
+                continue
+            if c in (38, 48) and p[1:2] == ["5"]:
+                n = int(p[2])
+                st["fg" if c == 38 else "bg"] = ANSI16[n] if n < 16 else None
+                p = p[3:]
+                continue
+            if c == 0: st.update(fg=None, bg=None, bold=False, under=False)
+            elif c == 1: st["bold"] = True
+            elif c == 22: st["bold"] = False
+            elif c == 4: st["under"] = True
+            elif c == 24: st["under"] = False
+            elif 30 <= c <= 37: st["fg"] = ANSI16[c - 30]
+            elif 90 <= c <= 97: st["fg"] = ANSI16[c - 82]
+            elif c == 39: st["fg"] = None
+            elif 40 <= c <= 47: st["bg"] = ANSI16[c - 40]
+            elif 100 <= c <= 107: st["bg"] = ANSI16[c - 92]
+            elif c == 49: st["bg"] = None
+            p = p[1:]
+    def shape(ch, x, top, color):
+        # A block, rule or frame character as a shape in its cell; False for any other character.
+        mx, my, rr = x + CW / 2, top + LH / 2, 3
+        stroke = lambda d: add(f'<path d="{d}" fill="none" stroke="{color}"/>')
+        if ch == "▌": rect(x, top, CW / 2, LH, color)
+        elif ch == "▐": rect(mx, top, CW / 2 + .4, LH, color)
+        elif ch == "█": rect(x, top, CW + .4, LH, color)
+        elif ch == "─": rect(x, my, CW + .4, 1, color)
+        elif ch == "╶": rect(mx, my, CW / 2 + .4, 1, color)
+        elif ch == "╴": rect(x, my, CW / 2, 1, color)
+        elif ch == "│": rect(mx - .5, top, 1, LH + .4, color)
+        elif ch == "╭": stroke(f"M{r(mx)} {r(top + LH + .4)}V{r(my + .5 + rr)}a{rr} {rr} 0 0 1 {rr} {-rr}H{r(x + CW + .4)}")
+        elif ch == "╮": stroke(f"M{r(x)} {r(my + .5)}H{r(mx - rr)}a{rr} {rr} 0 0 1 {rr} {rr}V{r(top + LH + .4)}")
+        elif ch == "╰": stroke(f"M{r(mx)} {r(top)}V{r(my + .5 - rr)}a{rr} {rr} 0 0 0 {rr} {rr}H{r(x + CW + .4)}")
+        elif ch == "╯": stroke(f"M{r(x)} {r(my + .5)}H{r(mx - rr)}a{rr} {rr} 0 0 0 {rr} {-rr}V{r(top)}")
+        else: return False
+        return True
+    SHAPES = "▌▐█─╶╴│╭╮╰╯"
     add(f'<g clip-path="url(#term-t9)">')
-    for i, raw in enumerate(open(f"{REPO}/scripts/preview-hunk.ansi", encoding="utf-8").read().split("\n")):
-        fg = bg = None
+    for i, raw in enumerate(open(f"{REPO}/scripts/preview-{DIFF}.ansi", encoding="utf-8").read().split("\n")):
+        st = dict(fg=None, bg=None, bold=False, under=False)
         col, top = 0, TOP - 15 + LH * i
         for m in re.finditer(r"\x1b\[([0-9;]*)m|([^\x1b]+)", raw):
             if m.group(1) is not None:
-                p = m.group(1).split(";")
-                while p:
-                    if p[0] in ("38", "48") and p[1:2] == ["2"]:
-                        c = "#%02x%02x%02x" % tuple(int(v) for v in p[2:5])
-                        fg, bg = (c, bg) if p[0] == "38" else (fg, c)
-                        p = p[5:]
-                    else:
-                        fg, bg = (None, None) if p[0] in ("0", "") else (fg, bg)
-                        p = p[1:]
+                sgr(m.group(1).split(";"), st)
                 continue
             run = m.group(2)
             x0 = RX + 14 + col * CW
-            if bg:
-                rect(x0, top, len(run) * CW + .4, LH, bg)
+            color = st["fg"] or T["terminal"]
+            if st["bg"]:
+                rect(x0, top, len(run) * CW + .4, LH, st["bg"])
             for j, ch in enumerate(run):
-                cx_ = x0 + j * CW
-                if ch == "▌":
-                    rect(cx_, top, CW / 2, LH, fg or "terminal")
-                elif ch == "─":
-                    rect(cx_, top + LH / 2, CW + .4, 1, fg or "terminal")
-            words = re.sub("[▌─]", " ", run)
+                if ch in SHAPES:
+                    shape(ch, x0 + j * CW, top, color)
+            words = re.sub(f"[{SHAPES}]", " ", run)
             if words.strip():
-                add(f'<text x="{r(x0)}" y="{r(top + 15)}" font-family="{MONO}" font-size="13" fill="{fg or T["terminal"]}" '
-                    f'xml:space="preserve">{escape(words)}</text>')
+                add(f'<text x="{r(x0)}" y="{r(top + 15)}" font-family="{MONO}" font-size="13" fill="{color}" '
+                    + ('font-weight="700" ' if st["bold"] else "") + ('text-decoration="underline" ' if st["under"] else "")
+                    + f'xml:space="preserve">{escape(words)}</text>')
             col += len(run)
     add('</g>')
 else:
@@ -717,7 +764,7 @@ else:
 ], hover=SCENE == "pane-header", h=CH, meter=(88_200, 475_000), limits=[("5h", 34), ("wk", 12)])
 
 # Below it a shell in the same folder: the files the agents changed, as the side panel shows them.
-if not POSTER: pane(RX, RW, "shell", "zsh", "t8", None, False, [
+if not DIFF: pane(RX, RW, "shell", "zsh", "t8", None, False, [
     [("atlas-search-filters ", "ansi4", 400), ("search-filters ", "ansi5", 400), ("❯ ", G, 400), ("git status --short", F, 400)],
     [(" M ", "ansi3", 400), ("src/search/facets.ts", F, 400)],
     [(" M ", "ansi3", 400), ("src/search/query.ts", F, 400)],
@@ -741,8 +788,6 @@ sx = X0 + 12 + tw("Files", 13, 600) + 8
 CHANGED = 5
 w_all = 8 + tw("All", 12) + 8
 w_ch = 8 + tw("Changed", 12) + 5 + tw(str(CHANGED), 11) + 8
-# The files-changed scene picks Changed, the search scene types into the search field.
-VIEW = {"files-changed": "changed", "search": "search"}.get(SCENE, "all")
 ALL = VIEW != "changed"
 rect(sx, hcy - 12, 2 + w_all + 2 + w_ch + 2, 24, "raised", rx=7)
 if ALL:
@@ -776,22 +821,26 @@ text(X1 - 12 - 26, bar + 4.5, "3", 10.5, "ansi3", anchor="end")
 text(X1 - 12, bar + 4.5, "2", 10.5, "ansi2", anchor="end")
 line(X0, by + 45.5, X1, by + 45.5, "border")
 
-# Search field, 28px, with the source switch at its end, lit: search reads git's files.
+# Search field, 28px, with the source switch at its end, lit: search reads git's files. Right of
+# it, 4px apart, two 28px buttons with 15px icons: the diff pane and lazygit.
 sy = by + 46 + 8
 QUERY = "facets"
-rect(X0 + 8, sy, X1 - X0 - 16, 28, "canvas", rx=7)
-frame(X0 + 8, sy, X1 - X0 - 16, 28, "accent" if VIEW == "search" else "border", rx=7)
+FR = X1 - 8 - 2 * (4 + 28)  # the field's right edge
+rect(X0 + 8, sy, FR - X0 - 8, 28, "canvas", rx=7)
+frame(X0 + 8, sy, FR - X0 - 8, 28, "accent" if VIEW == "search" else "border", rx=7)
+for i, glyph in enumerate(["diff", "commit"]):
+    icon(glyph, FR + 4 + i * 32 + 6.5, sy + 6.5, 15, "muted")
 icon("search", X0 + 16, sy + 7.5, 13, "dim")
 if VIEW == "search":
     text(X0 + 16 + 13 + 6, sy + 18, QUERY, 12, "foreground")
     rect(X0 + 16 + 13 + 6 + tw(QUERY, 12) + 1, sy + 7, 1.5, 14, "foreground")
-    icon("close", X1 - 16 - 20 - 8 - 10, sy + 9, 10, "dim", sw=2.5)
+    icon("close", FR - 8 - 20 - 8 - 10, sy + 9, 10, "dim", sw=2.5)
 else:
     text(X0 + 16 + 13 + 6, sy + 18, "Search files", 12, "dim")
 # Changed has no switch: it searches git's paths anyway.
 if VIEW != "changed":
-    rect(X1 - 16 - 20, sy + 4, 20, 20, "raised", rx=5)
-    icon("branch", X1 - 16 - 20 + 3.5, sy + 7.5, 13, "accent")
+    rect(FR - 8 - 20, sy + 4, 20, 20, "raised", rx=5)
+    icon("branch", FR - 8 - 20 + 3.5, sy + 7.5, 13, "accent")
 
 # The tree: 26px rows, 14px a level. Names in their status color, files end with +N −N and their
 # letter, folders with a dot and count for new, modified and deleted below them, and their +N −N.
@@ -836,7 +885,7 @@ tree = [
     ("public", 0, dict(folder=True)),
     ("src", 0, dict(folder=True, open_=True, counts=(1, 3, 0), lines=(48, 14))),
     ("src/search", 1, dict(folder=True, open_=True, counts=(0, 2, 0), lines=(31, 9))),
-    ("src/search/facets.ts", 2, dict(st="M", lines=(24, 3))),
+    ("src/search/facets.ts", 2, dict(st="M", lines=(24, 3), selected=POSTER)),
     ("src/search/index.ts", 2, {}),
     ("src/search/query.ts", 2, dict(st="M", lines=(7, 6))),
     ("src/search/ranking.ts", 2, {}),
@@ -855,7 +904,7 @@ tree = [
     ("LICENSE", 0, {}),
     ("package.json", 0, {}),
     ("package-lock.json", 0, {}),
-    ("README.md", 0, dict(selected=True)),
+    ("README.md", 0, dict(selected=not POSTER)),
     ("tsconfig.json", 0, {}),
     ("vite.config.ts", 0, {}),
 ]
@@ -1496,6 +1545,8 @@ CROPS = {
     "quicklook": (0, 0, QX + QW + 40, QY + QH + 40) if SCENE == "quicklook" else None,
     "files": (PX - 8, 0, W - PX + 8, 600),
     "files-changed": (PX - 8, 0, W - PX + 8, 600),
+    "diff-hunk": (RX - 8, 0, W - RX + 8, 830),
+    "diff-lazygit": (RX - 8, 0, W - RX + 8, 830),
     "search": (PX - 8, 42, W - PX + 8, 352),
     "symlink": (PX - 8, LINK_Y - 107, W - PX + 8, 200),
     "pane-header": (RX - 8, 42, RW + 16, 120),
@@ -1526,7 +1577,7 @@ FEATURES = [
     "Spaces with git state",
     "Files with git built in",
     "A preview for every file",
-    "Agent integrations in the menu",
+    "Live diffs beside the agent",
 ]
 CAPTIONS = [
     ("Every agent, by tab and pane", "rest on a space's badge"),
