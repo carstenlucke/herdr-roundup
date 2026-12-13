@@ -171,9 +171,10 @@ async function diff(env, job, stop, w, handed) {
       ({ all, argv } = where(env));
       p = diffPlan({ ...ask, panes: all, argv, skip: new Set([...gone(all), p.replace.pane]) });
     }
-    return { p, all };
+    return { p, all, argv };
   };
-  let { p, all } = await plan();
+  // seen: the terminals' argv the plan was made from (the start a pane to replace was proven by).
+  let { p, all, argv: seen } = await plan();
   if (stop() || !still(env, job, w)) return;
   // The sessions there are before a pane opens (hunk): the new one is then told apart, also for
   // all changes. Then planned again: a pane may have come meanwhile.
@@ -182,7 +183,7 @@ async function diff(env, job, stop, w, handed) {
     mark = await tool.mark(io);
     unknown = !mark;
     if (stop() || !still(env, job, w)) return;
-    ({ p, all } = await plan());
+    ({ p, all, argv: seen } = await plan());
     if (stop() || !still(env, job, w)) return;
   }
   // Asked a while ago (the tool, the proof, mark): is the window still where it was asked from?
@@ -226,14 +227,19 @@ async function diff(env, job, stop, w, handed) {
   if (old) {
     // Asked again just before: in a tab, something else may run there by now. The answer may
     // take a while, so both panes are looked at again after it: the new one still showing
-    // its run, the old one still the tool's with the start it had. run() answers nothing, and
-    // a swap Herdr refuses would still end the old run: unsure, neither happens.
-    const start = where(env).argv.get(old.terminal);
+    // its run, the old one still the tool's with the start it was planned and proven with, for
+    // exactly this repo's top (forRepo, also right where it is ended). run() answers nothing,
+    // and a swap Herdr refuses would still end the old run: unsure, neither happens. The new
+    // pane not proven (gone, or running something else): nothing more, no focus, no keyboard
+    // taken back. Only the old one not proven: two panes, and the new one is used as asked.
+    const start = seen.get(old.terminal);
     const ok = holds(env.panes(), old) && await replaceable(old, start, tool, env.foregroundOf);
     const { all: now, argv } = where(env);
-    const oldHere = ok && holds(now, old) && JSON.stringify(argv.get(old.terminal)) === JSON.stringify(start) && shows(now.find((x) => x.pane === old.pane), start, tool);
-    const freshHere = holds(now, fresh) && sameRun(argv.get(fresh.terminal), run) && shows(now.find((x) => x.pane === fresh.pane), argv.get(fresh.terminal), tool);
-    if (oldHere && freshHere) {
+    const was = now.find((x) => x.pane === old.pane), is = now.find((x) => x.pane === fresh.pane);
+    const freshHere = holds(now, fresh) && sameRun(argv.get(fresh.terminal), run) && shows(is, argv.get(fresh.terminal), tool);
+    if (!freshHere) return;
+    const oldHere = ok && holds(now, old) && JSON.stringify(argv.get(old.terminal)) === JSON.stringify(start) && shows(was, start, tool) && forRepo(was, start, tool, tops);
+    if (oldHere) {
       // The two trade places and the old run ends, its pane with it. Herdr gives a closed
       // pane's room to the one before it, now the new one: the pane keeps the place and the
       // size the person gave it (ended where it stood, it would halve with every file).

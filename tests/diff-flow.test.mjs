@@ -120,6 +120,43 @@ test("flow: the new pane goes while the old one's run is asked for: nothing swap
   assert.ok(h.w.panes.some((p) => p.terminal === "td"));
 });
 
+test("flow: the old pane not proven again, the new one is: two panes, nothing swapped or ended, the new one used as asked", async () => {
+  const h = herdr();
+  h.tools(DELTA);
+  h.w.panes.push({ pane: "pd", tab: "b", terminal: "td", cwd: TOP, program: { key: "git", name: "Git", shell: false } });
+  h.w.argv.set("td", inShell(deltaArgv("a.ts")));
+  let asked = 0;
+  // The second question, just before the swap: `git log` typed in the old tab meanwhile.
+  h.env.foregroundOf = async (term) => (++asked === 2 ? ["git", "log"] : unwrap(h.w.argv.get(term)));
+  h.put("diff", { file: "b.ts", place: "tab" });
+  await h.drive();
+  assert.equal(asked, 2);
+  const fresh = h.w.panes.find((p) => p.tab === "b" && p.terminal !== "td");
+  assert.deepEqual(h.w.runs, ["pane.split", "pane.focus"], "no swap, no kill: the tab's new pane comes to the front");
+  assert.equal(h.w.focus, fresh.pane);
+});
+
+test("flow: the new pane no longer shows its run after the old one's proof: neither swap nor kill nor focus nor keyboard", async () => {
+  for (const place of ["tab", "right"]) {
+    const h = herdr();
+    h.tools(DELTA);
+    const tab = place === "tab" ? "b" : "a";
+    h.w.panes.push({ pane: "pd", tab, terminal: "td", cwd: TOP, program: { key: "git", name: "Git", shell: false } });
+    h.w.argv.set("td", inShell(deltaArgv("a.ts")));
+    let asked = 0;
+    h.env.foregroundOf = async (term) => {
+      // The new run ended at once (an error), and its pane went on with something else.
+      if (++asked === 2) { const fresh = h.w.panes.find((p) => !["t0", "td"].includes(p.terminal)); h.w.argv.set(fresh.terminal, ["less", "err.log"]); }
+      return unwrap(h.w.argv.get(term));
+    };
+    h.put("diff", { file: "b.ts", place, keep: place === "right" });
+    await h.drive();
+    assert.equal(asked, 2, place);
+    assert.deepEqual(h.w.runs, ["pane.split"], `${place}: no swap, no kill, no focus`);
+    assert.equal(h.w.reclaimed, 0, `${place}: no keyboard taken back`);
+  }
+});
+
 test("flow: no new pane within its time: nothing swapped, nothing ended, a toast", async () => {
   const h = herdr({ show: null });
   h.tools(DELTA);
