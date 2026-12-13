@@ -91,8 +91,11 @@ const holds = (all, x) => all.some((y) => y.pane === x.pane && y.terminal === x.
 
 // Whether the window still shows where a request was asked from: its tab (and space), or the
 // tab the worker itself brought to the front for a request that waited then (carried). A tab
-// or space chosen by hand meanwhile means: not here any more, nothing opens, is replaced,
-// told or focused there. current(ctx) can't say it: two tabs in the same folder share it.
+// or space chosen by hand meanwhile means: not here any more, nothing opens, is replaced or
+// focused there, and no telling begins. current(ctx) can't say it: two tabs in the same folder
+// share it. It is looked at once, before acting: a telling under way (`session list`, a new
+// session's registration) goes on to its end, and as it tells every session of the repo
+// (hunk.js's steer), it can also set back one of the same repo shown meanwhile in another tab.
 function inPlace(env, job, w) {
   const f = env.focused();
   if (job.space && f?.space !== job.space) return false;
