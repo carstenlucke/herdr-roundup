@@ -219,6 +219,19 @@ test("logicalTop: the panel's folder without git's prefix", () => {
   assert.equal(logicalTop("/tmp/r/other", "packages/web/"), null);
 });
 
+test("toolPanes with delta: a run for a worktree inside the repo is another repo's, kept and not replaced", () => {
+  const WT = `${TOP}/.claude/worktrees/task`;
+  const agent = pane("p1", "a", TOP, "claude"), theirs = pane("p2", "a", WT, "git"), ours = pane("p3", "a", TOP, "git");
+  const argv = new Map([["t-p2", DELTA.argv({ top: WT, file: "a.ts" })], ["t-p3", deltaArgv("a.ts")]]);
+  const base = { tool: DELTA, argv, place: "right", tab: "a", on: null, tops: [TOP], top: TOP, root: TOP, file: "b.ts" };
+  assert.deepEqual(diffPlan({ ...base, panes: [agent, theirs] }).open, ["terminal.open", { argv: deltaArgv("b.ts"), folder: TOP, place: "right" }], "the worktree's diff stays; one of the repo's own opens");
+  assert.equal(diffPlan({ ...base, panes: [agent, theirs, ours] }).replace, ours, "the repo's own, exactly its top");
+  assert.equal(diffPlan({ ...base, tops: [WT], top: WT, panes: [agent, theirs, ours] }).replace, theirs, "and from the worktree, the other way round");
+  assert.equal(diffPlan({ ...base, tops: [`${TOP}/`], panes: [agent, ours] }).replace, ours, "a top written with / is the same");
+  assert.equal(DELTA.topOf(inShell(deltaArgv(null))), TOP);
+  assert.equal(DELTA.topOf(["git", "log"]), null);
+});
+
 test("toolPanes: the repo's pane in the shown tab and one in another, on this machine only", () => {
   const panes = [pane("p1", "a", TOP, "claude"), pane("p2", "a", TOP, "hunk"), pane("p3", "b", `${TOP}/src`, "hunk"), pane("p4", "b", "/code/other", "hunk"), pane("vps/p5", "c", TOP, "hunk")];
   assert.deepEqual(toolPanes(panes, NONE, { tool: HUNK, tab: "a", on: null, tops: [TOP] }), { here: panes[1], other: panes[2] });

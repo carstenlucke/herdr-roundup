@@ -12,6 +12,8 @@
 //              shell, the pane counts only while one of these runs there (launch.js)
 //   mine(argv) whether a terminal started with argv is one Roundup opened for this tool: the
 //              tool at the program's place (launch.js's program), alone or behind the shell
+//   topOf(argv) optional: the repo's top a run started with argv is for, where the run names it
+//              (delta's -C): then a pane counts for a repo only with exactly that top
 //   argv({ top, file, untracked })  the program to run: for the repo's changes, or (only
 //              with file "argv") for one file's, `file` from the repo's top with "/"
 //   file       how a file asked for is shown: "steer" (the running pane is told: `steer`),

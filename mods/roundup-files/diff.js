@@ -107,9 +107,18 @@ export function logicalTop(root, prefix) {
   return r.endsWith(`/${p}`) ? r.slice(0, -p.length - 1) : null;
 }
 
+// Whether pane p (of `tool`) is for this repo: a tool whose run names its repo (`topOf`, delta's
+// -C) when that is exactly one of `tops`, as a linked worktree inside the repo (.claude/
+// worktrees/…) is another repo whose diff mustn't be replaced; else its folder in the repo.
+export function forRepo(p, argv, tool, tops) {
+  const t = tool.topOf?.(argv);
+  if (t != null) return tops.some((x) => trim(x) && trim(x) === trim(t));
+  return inRepo(p.cwd, tops);
+}
+
 // The panes of `tool` for this repo on this machine: the one in the shown tab, one in another.
 export function toolPanes(panes, argv, { tool, tab, on, tops, skip = null }) {
-  const mine = panes.filter((p) => !skip?.has(p.pane) && shows(p, argv.get(p.terminal), tool) && machineOf(p.pane) === (on ?? null) && inRepo(p.cwd, tops));
+  const mine = panes.filter((p) => !skip?.has(p.pane) && shows(p, argv.get(p.terminal), tool) && machineOf(p.pane) === (on ?? null) && forRepo(p, argv.get(p.terminal), tool, tops));
   return { here: mine.find((p) => p.tab === tab) ?? null, other: mine.find((p) => p.tab !== tab) ?? null };
 }
 

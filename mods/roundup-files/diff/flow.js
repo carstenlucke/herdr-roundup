@@ -15,7 +15,7 @@
 //        reclaim(ctx) (the panel takes the keyboard back), foregroundOf(terminal) }
 // exec and hc are bounded already (boundedExec): one that never answers can't hold the worker.
 
-import { diffPlan, gitPlan, argvs, shows, machineOf, inRepo, replaceable, sameRun, FRESH_WAIT, SHOWN_WAIT, bounded } from "../diff.js";
+import { diffPlan, gitPlan, argvs, shows, machineOf, forRepo, replaceable, sameRun, FRESH_WAIT, SHOWN_WAIT, bounded } from "../diff.js";
 
 export { sameRun };
 
@@ -80,7 +80,7 @@ async function until(env, ms, check) {
 export function opened(panes, argv, { tool, run, on, tops, before, tabs, tab }) {
   return panes.find((p) => !before.has(p.pane) && (tab ? p.tab === tab : !tabs.has(p.tab))
     && machineOf(p.pane) === (on ?? null) && sameRun(argv.get(p.terminal), run)
-    && shows(p, argv.get(p.terminal), tool) && inRepo(p.cwd, tops)) ?? null;
+    && shows(p, argv.get(p.terminal), tool) && forRepo(p, argv.get(p.terminal), tool, tops)) ?? null;
 }
 
 const where = (env) => ({ all: env.panes(), argv: argvs(env.terminals()) });

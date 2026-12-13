@@ -36,6 +36,8 @@ export default {
     return program(a) === "git" && a[1] === "--literal-pathspecs" && a[2] === "-C" && a[4] === "-c" && a[5] === PAGER
       && a[6] === "-c" && (a[7] === DIFF || a[7] === NEW) && a[8] === ALIAS && a.length <= 10;
   },
+  // The repo a run of its own is for: its -C, exactly (a worktree inside the repo is another one).
+  topOf: (argv) => { const a = unwrap(argv); return a[2] === "-C" && typeof a[3] === "string" ? a[3] : null; },
   argv: ({ top, file, untracked }) => ["git", "--literal-pathspecs", "-C", top, "-c", PAGER, "-c", file && untracked ? NEW : DIFF, ALIAS, ...(file ? [file] : [])],
   file: "argv", live: false,
 };
