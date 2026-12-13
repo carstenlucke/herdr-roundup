@@ -205,11 +205,14 @@ async function diff(env, job, stop, w, handed) {
   // A run that moves to the repo's top, started directly: the panel stays on its folder while
   // it has the focus (diff.js's pinned). A split shows up in panes(), with the old pane's
   // folder (the top), before terminals() knows its argv (live): the panel is told what comes.
+  // Told always that it came or didn't, also when run throws.
   const expect = Boolean(tool.topOf) && tab != null;
+  let fresh;
   if (expect) env.expect?.({ ctx, tab, run, before });
-  env.run(...p.open);
-  const fresh = await until(env, SHOW_MS, () => { const { all: now, argv } = where(env); return opened(now, argv, { tool, run, on, tops, before, tabs, tab }); });
-  if (expect) env.expect?.(null);
+  try {
+    env.run(...p.open);
+    fresh = await until(env, SHOW_MS, () => { const { all: now, argv } = where(env); return opened(now, argv, { tool, run, on, tops, before, tabs, tab }); });
+  } finally { if (expect) env.expect?.(null); }
   if (fresh && !tab) went(w, job, fresh.tab);
   // Without the new pane the step ends here: nothing swapped or ended (two panes rather than a
   // lost diff), no focus, no keyboard taken back, no session told (one that came up by itself

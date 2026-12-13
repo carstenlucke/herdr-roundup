@@ -159,3 +159,37 @@ test("FIL-137: Shift-Space twice (or three times) from a subfolder: the tab the 
     }
   }
 });
+
+test("FIL-88: through the worker, the panel stays only for the split it expects: in the top, before its argv; a run that throws expects nothing", async () => {
+  // Space on s.txt with delta: terminal.open right of p1; the pane shows 300 ms later as `make` says.
+  const press = async (make) => {
+    reset();
+    const env = await onSub();
+    const { drive } = world(env, DELTA);
+    herdr.onRun(({ name, args }) => {
+      if (name === "terminal.open" && args.place === "right") clock.schedule(300, () => { const [p, argv] = make(env.top, args.argv); env.focus(p, argv); }, env.cx);
+    });
+    env.view.showDiff("s.txt", "right", env.cx);
+    await clock.advance(400);
+    const root = env.view.root;
+    await drive();
+    return { ...env, root };
+  };
+  const shell = (cwd) => pane("p7", "tb1", { terminal: "t7", cwd });
+  let e = await press((top) => [shell(top), null]);
+  assert.equal(e.root, e.sub, "a pane in the top whose argv isn't known yet: expected, held");
+  e = await press((top) => [shell(`${top}-other`), null]);
+  assert.equal(e.root, `${e.top}-other`, "a pane elsewhere, its argv not known: followed");
+  e = await press((top) => [shell(join(top, ".claude", "worktrees", "task")), null]);
+  assert.equal(e.root, join(e.top, ".claude", "worktrees", "task"), "a worktree inside the repo: followed");
+  e = await press((top, run) => [pane("p7", "tb1", { terminal: "t7", cwd: top, program: program("git") }), inShell(run)]);
+  assert.equal(e.root, e.top, "the very run, but behind Herdr's shell launcher: its argv decides, followed");
+  // run() throws: the expectation goes with it.
+  reset();
+  const env = await onSub();
+  const { drive } = world(env, DELTA);
+  herdr.onRun(({ name }) => { if (name === "terminal.open") throw new Error("refused"); });
+  env.view.showDiff("s.txt", "right", env.cx);
+  await drive();
+  assert.equal(env.view.expected, null);
+});

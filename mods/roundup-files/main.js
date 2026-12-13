@@ -28,7 +28,7 @@ import { diskRows, hitRows, changedRows, rowStatus } from "./rows.js";
 import { match, cursorAfter, outdated, classify, applyRecheck, STALE_AGE } from "./search.js";
 import { location, shownPane } from "./location.js";
 import { ROW, NO_DIFF, menuItems, menuHeight, keyMenuAt, menuKey, moveIndex, clickAction, spaceAction, diffKey, scriptRel } from "./input.js";
-import { TOOLS, AUTO, byId, withRole, choose, installed, probe, unasked, repoFile, logicalTop, foregroundIn, bounded, pinned, sameRun, machineOf } from "./diff.js";
+import { TOOLS, AUTO, byId, withRole, choose, installed, probe, unasked, repoFile, logicalTop, foregroundIn, bounded, pinned, machineOf } from "./diff.js";
 import { worker, boundedExec, SHOW_MS } from "./diff/flow.js";
 import { listNote, footerLines, linkTip, statusColor, changeColors, gitReason, noRepo, GIT_FAILED } from "./panel-text.js";
 // A copy of roundup-preview's: how it opens and which pane already shows a file. sync.sh
@@ -57,6 +57,9 @@ const VIEW = `${NAME}.view`;
 const isView = (v) => VIEWS.some(([id]) => id === v);
 
 const message = (e) => String(e?.message ?? e);
+
+// A folder without its trailing separator.
+const bare = (path) => String(path ?? "").replace(/[\\/]+$/, "");
 
 // The last terminal folder shown per space, with its machine (location.js).
 const lastRoot = new Map();
@@ -228,14 +231,17 @@ export default class Files extends View {
   // focused preview's tab), shows another: p runs a diff of Roundup's own that moved to the
   // repo's top (diff.js's pinned: started directly, its top exactly one of this folder's), on
   // this panel's machine, in the tab the folder comes from; or p is the pane a diff run is
-  // about to open there (`expect`, a few seconds: a split shows up before its argv). Coming
-  // back to such a pane from another tab shows the top: the panel doesn't guess a folder.
+  // about to open there (`expect`, a few seconds: a split shows up in the top before its argv).
+  // Once its argv is known, that alone decides. Until then a shell opened by hand at the top
+  // at that moment can't be told from it: for a few seconds the panel stays for it too.
+  // Coming back to such a pane from another tab shows the top: the panel doesn't guess a folder.
   holds(p) {
     if (!p?.terminal || !this.root || p.cwd === this.root || !this.inRepo() || p.tab !== this.fromTab || machineOf(p.pane) !== (this.on ?? null)) return false;
-    const argv = terminals().find((t) => t.address === p.terminal)?.argv;
+    const argv = terminals().find((t) => t.address === p.terminal)?.argv, tops = this.tops();
+    if (argv != null) return pinned(argv, tops, TOOLS);
     const e = this.expected;
-    if (e && Date.now() < e.until && e.ctx === this.ctx && e.tab === p.tab && !e.before.has(p.pane) && (argv == null || sameRun(argv, e.run))) return true;
-    return pinned(argv, this.tops(), TOOLS);
+    return Boolean(e) && Date.now() < e.until && e.ctx === this.ctx && e.tab === p.tab && !e.before.has(p.pane)
+      && pinned(e.run, tops, TOOLS) && tops.some((t) => bare(t) === bare(p.cwd));
   }
 
   // A diff run about to open (diff/flow.js), for holds; null: none any more.
