@@ -58,19 +58,24 @@ export function listed(r, tops) {
   return new Set(sessionIds(out, tops));
 }
 
-// The session ids the repo has now (for `before`), null when that isn't known.
-export async function sessionsNow({ exec, on, tops }) {
-  const r = await exec("hunk", ["session", "list", "--json"], { on, timeout: 5000 }).catch(() => null);
-  return listed(r, tops);
-}
+// `session list --json`'s answer: { code: null } when there was none (rejected, or boundedExec's
+// time ran out).
+const list = ({ exec, on }) => exec("hunk", ["session", "list", "--json"], { on, timeout: 5000 }).catch(() => ({ code: null }));
 
-// mark: the sessions before a pane opens, asked up to three times; null when still not known.
-// Taking an unknown list for an empty one would take an old session for the new pane's.
+// The session ids the repo has now (for `before`), null when that isn't known.
+export const sessionsNow = async (io) => listed(await list(io), io.tops);
+
+// mark: the sessions before a pane opens; null when not known. Taking an unknown list for an
+// empty one would take an old session for the new pane's. Asked again (up to three times in
+// all) only after an answer that is an error (a busy daemon): one that never came would only
+// hold the pane as long again (5 s and a second each), and a newer request waiting behind it.
 export async function sessionsBefore(io) {
   for (let i = 0; ; i++) {
-    const s = await sessionsNow(io);
-    if (s || i === 2 || io.stop?.()) return s;
+    const r = await list(io);
+    const s = listed(r, io.tops);
+    if (s || i === 2 || io.stop?.() || typeof r?.code !== "number" || r.code === 0) return s;
     await io.sleep(300);
+    if (io.stop?.()) return null;
   }
 }
 

@@ -370,7 +370,7 @@ test("steer: a request overtaken stops before it tells; without a file it waits 
   assert.ok(c2.now() >= 900 && !fresh.calls.some((x) => x.startsWith("session navigate")), "waited for the new session, told nothing");
 });
 
-test("sessionsNow: the repo's ids; an empty list or no daemon is empty, no answer is not known", async () => {
+test("sessionsNow: the repo's ids; an empty list or no daemon is empty, no answer is not known; sessionsBefore asks again only after an error", async () => {
   assert.deepEqual([...await sessionsNow({ exec: hunk(() => [["a", TOP], ["b", "/x"]], () => true).exec, on: null, tops: [TOP] })], ["a"]);
   assert.equal(await sessionsNow({ exec: () => Promise.reject(new Error("no")), on: null, tops: [TOP] }), null);
   assert.deepEqual([...listed({ code: 0, stdout: '{"sessions": []}' }, [TOP])], [], "hunk 0.25.0 without a daemon (live)");
@@ -381,7 +381,19 @@ test("sessionsNow: the repo's ids; an empty list or no daemon is empty, no answe
   let n = 0;
   const flaky = async (...x) => (++n < 3 ? { code: 1, stdout: "" } : hunk(() => [["a", TOP]], () => true).exec(...x));
   assert.deepEqual([...await sessionsBefore({ exec: flaky, ...clock(), on: null, tops: [TOP] })], ["a"], "asked again");
-  assert.equal(await sessionsBefore({ exec: async () => ({ code: 1 }), ...clock(), on: null, tops: [TOP] }), null, "three times, then not known");
+  let tries = 0;
+  assert.equal(await sessionsBefore({ exec: async () => { tries++; return { code: 1 }; }, ...clock(), on: null, tops: [TOP] }), null, "three times, then not known");
+  assert.equal(tries, 3);
+  for (const [why, exec] of [["rejected", async () => { tries++; throw new Error("no"); }], ["no answer in time", async () => { tries++; return { code: null, stdout: "" }; }], ["code 0, not the list", async () => { tries++; return { code: 0, stdout: "{}" }; }]]) {
+    tries = 0;
+    assert.equal(await sessionsBefore({ exec, ...clock(), on: null, tops: [TOP] }), null, why);
+    assert.equal(tries, 1, `${why}: not asked again`);
+  }
+  tries = 0;
+  let stopped = false;
+  const c = clock();
+  assert.equal(await sessionsBefore({ exec: async () => { tries++; return { code: 1 }; }, now: c.now, sleep: async (ms) => { await c.sleep(ms); stopped = true; }, stop: () => stopped, on: null, tops: [TOP] }), null);
+  assert.equal(tries, 1, "overtaken during the pause: not asked again");
 });
 
 test("hunk as a tool: its mark is the sessions before the pane opens, and steer tells only the new one", async () => {

@@ -417,6 +417,31 @@ test("flow: the sessions before the pane opened aren't known: no old session is 
   }
 });
 
+test("flow: hunk's session list never answers before the pane opens: asked once, the pane opens after one bound, nothing told", async () => {
+  const h = herdr({ hang: true });
+  h.tools(HUNK);
+  let lists = 0, at = null;
+  const exec = h.env.exec;
+  h.env.exec = (cmd, args, o) => { if (args[1] === "list") lists++; return exec(cmd, args, o); };
+  const run = h.env.run;
+  h.env.run = (cmd, a) => { if (cmd === "terminal.open") { at = { lists, t: h.now() }; h.w.hang = false; } run(cmd, a); };
+  h.put("diff", { file: "a.ts" });
+  await h.drive();
+  assert.equal(at?.lists, 1, "one list before the pane opens");
+  assert.ok(at.t >= 6000 && at.t < 6500, `opened at ${at.t} ms (three tries: ~18.6 s)`);
+  assert.deepEqual(h.w.navigated, [], "the sessions before aren't known: nothing told");
+  // Quick errors: asked again, up to three times.
+  const q = herdr({ unknown: 2 });
+  q.tools(HUNK);
+  let n = 0;
+  const qexec = q.env.exec;
+  q.env.exec = (cmd, args, o) => { if (args[1] === "list" && !q.w.runs.length) n++; return qexec(cmd, args, o); };
+  q.put("diff", { file: "a.ts" });
+  await q.drive();
+  assert.equal(n, 3);
+  assert.equal(q.w.navigated.at(-1)?.[1], "a.ts", "the third answer was the list: the new session is told");
+});
+
 test("flow: all changes, then a file after the run: B waits for the new session (old one there, new after 3 s)", async () => {
   const h = herdr({ register: 3000, old: ["old"] });
   h.tools(HUNK);
