@@ -26,10 +26,10 @@ import { openExternal, revealExternal, copy, sendToAgent } from "./actions.js";
 import { dirOf, baseOf, ancestors, relTo, join } from "./tree.js";
 import { diskRows, hitRows, changedRows, rowStatus } from "./rows.js";
 import { match, cursorAfter, outdated, classify, applyRecheck, STALE_AGE } from "./search.js";
-import { location } from "./location.js";
+import { location, shownPane } from "./location.js";
 import { ROW, NO_DIFF, menuItems, menuHeight, keyMenuAt, menuKey, moveIndex, clickAction, spaceAction, diffKey, scriptRel } from "./input.js";
-import { TOOLS, AUTO, byId, withRole, choose, installed, probe, unasked, repoFile, logicalTop, foregroundIn, bounded } from "./diff.js";
-import { worker, boundedExec } from "./diff/flow.js";
+import { TOOLS, AUTO, byId, withRole, choose, installed, probe, unasked, repoFile, logicalTop, foregroundIn, bounded, pinned, sameRun, machineOf } from "./diff.js";
+import { worker, boundedExec, SHOW_MS } from "./diff/flow.js";
 import { listNote, footerLines, linkTip, statusColor, changeColors, gitReason, noRepo, GIT_FAILED } from "./panel-text.js";
 // A copy of roundup-preview's: how it opens and which pane already shows a file. sync.sh
 // checks that the two copies match.
@@ -224,8 +224,31 @@ export default class Files extends View {
 
   current(ctx) { return this.ctx === ctx; }
 
+  // Whether the panel stays on its folder although pane p, focused (or the first terminal of a
+  // focused preview's tab), shows another: p runs a diff of Roundup's own that moved to the
+  // repo's top (diff.js's pinned: started directly, its top exactly one of this folder's), on
+  // this panel's machine, in the tab the folder comes from; or p is the pane a diff run is
+  // about to open there (`expect`, a few seconds: a split shows up before its argv). Coming
+  // back to such a pane from another tab shows the top: the panel doesn't guess a folder.
+  holds(p) {
+    if (!p?.terminal || !this.root || p.cwd === this.root || !this.inRepo() || p.tab !== this.fromTab || machineOf(p.pane) !== (this.on ?? null)) return false;
+    const argv = terminals().find((t) => t.address === p.terminal)?.argv;
+    const e = this.expected;
+    if (e && Date.now() < e.until && e.ctx === this.ctx && e.tab === p.tab && !e.before.has(p.pane) && (argv == null || sameRun(argv, e.run))) return true;
+    return pinned(argv, this.tops(), TOOLS);
+  }
+
+  // A diff run about to open (diff/flow.js), for holds; null: none any more.
+  expect(x) { this.expected = x ? { ...x, until: Date.now() + SHOW_MS + 1000 } : null; }
+
+  // The panel follows the focused pane's folder, except to the repo's top where a diff run of
+  // Roundup's own went (holds). The tab the folder comes from is kept on every look, also when
+  // the folder stays: the run must be in that tab to hold the panel.
   sync(cx) {
-    const { cwd, on } = location({ spaces, panes, focused }, lastRoot);
+    const at = location({ spaces, panes, focused }, lastRoot, (p) => this.holds(p));
+    if (at.hold) return;
+    this.fromTab = shownPane({ panes, focused }).tab;
+    const { cwd, on } = at;
     if (cwd === this.root && on === this.on) return;
     const file = this.reset(cwd, on);
     this.refresh(cx);
@@ -727,7 +750,7 @@ export default class Files extends View {
       try {
         await loop({ run, panes, terminals, focused, sleep, now: () => Date.now(), after: this.after, exec: this.exec,
           current: (ctx) => this.current(ctx), tool: () => this.diffTool(), sure: (t) => this.sure(t), toast: notify,
-          reclaim: (ctx) => { if (this.current(ctx)) this.handle.focus(); }, foregroundOf: (t) => this.foregroundOf(t) });
+          reclaim: (ctx) => { if (this.current(ctx)) this.handle.focus(); }, foregroundOf: (t) => this.foregroundOf(t), expect: (x) => this.expect(x) });
       } finally { cx.notify(); }
     });
   }

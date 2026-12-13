@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   TOOLS, AUTO, byId, withRole, choose, FRESH_WAIT, SHOWN_WAIT, PROBE_TRUST, installed, probe, unasked, repoFile, machineOf, shows, argvs, inRepo, logicalTop, toolPanes, diffPlan, gitPlan,
-  sessionIds, navigateArgs, steer, sessionsNow, listed, sessionsBefore, program, launched, unwrap, foreground, replaceable, foregroundIn, bounded,
+  sessionIds, navigateArgs, steer, sessionsNow, listed, sessionsBefore, program, launched, unwrap, foreground, replaceable, foregroundIn, bounded, pinned,
 } from "../mods/roundup-files/diff.js";
 
 // A pane whose terminal is named after it ("p2" → "t-p2"), so argv can be given per pane.
@@ -230,6 +230,18 @@ test("toolPanes with delta: a run for a worktree inside the repo is another repo
   assert.equal(diffPlan({ ...base, tops: [`${TOP}/`], panes: [agent, ours] }).replace, ours, "a top written with / is the same");
   assert.equal(DELTA.topOf(inShell(deltaArgv(null))), TOP);
   assert.equal(DELTA.topOf(["git", "log"]), null);
+});
+
+test("pinned: a delta run of Roundup's own for exactly this top, started directly, holds the panel; nothing else does", () => {
+  const WT = `${TOP}/.claude/worktrees/task`;
+  assert.equal(pinned(deltaArgv("src/a.ts"), [TOP], TOOLS), true);
+  assert.equal(pinned(deltaArgv(null), ["/elsewhere", `${TOP}/`], TOOLS), true, "the top as the panel reached it, with /");
+  assert.equal(pinned(inShell(deltaArgv("a.ts")), [TOP], TOOLS), false, "a tab's run: anything may run there later");
+  assert.equal(pinned(DELTA.argv({ top: WT, file: "a.ts" }), [TOP], TOOLS), false, "a worktree's run seen from the repo");
+  assert.equal(pinned(deltaArgv("a.ts"), [WT], TOOLS), false, "the repo's run seen from a worktree");
+  assert.equal(pinned(["hunk", "diff", "--watch"], [TOP], TOOLS), false, "hunk stays in its folder");
+  assert.equal(pinned(["git", "-C", TOP, "log"], [TOP], TOOLS), false, "someone's own git -C");
+  assert.equal(pinned(undefined, [TOP], TOOLS), false);
 });
 
 test("toolPanes: the repo's pane in the shown tab and one in another, on this machine only", () => {

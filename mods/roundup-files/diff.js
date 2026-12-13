@@ -116,6 +116,17 @@ export function forRepo(p, argv, tool, tops) {
   return inRepo(p.cwd, tops);
 }
 
+// Whether a terminal started with argv is a run of Roundup's own for exactly one of `tops`,
+// started directly (a split ends with it): a run that names its repo (`topOf`) and moves to
+// its top (delta's git -C). The panel stays on its folder while such a pane is focused
+// (main.js's holds): its folder is the top only because git went there. Not a tab's run
+// behind Herdr's shell (anything may run there later), not hunk or lazygit (they stay in
+// the folder they were started in), not one for another repo or worktree.
+export function pinned(argv, tops, tools) {
+  if (!Array.isArray(argv) || launched(argv)) return false;
+  return tools.some((t) => { const top = t.topOf?.(argv); return top != null && t.mine(argv) && tops.some((x) => trim(x) && trim(x) === trim(top)); });
+}
+
 // The panes of `tool` for this repo on this machine: the one in the shown tab, one in another.
 export function toolPanes(panes, argv, { tool, tab, on, tops, skip = null }) {
   const mine = panes.filter((p) => !skip?.has(p.pane) && shows(p, argv.get(p.terminal), tool) && machineOf(p.pane) === (on ?? null) && forRepo(p, argv.get(p.terminal), tool, tops));

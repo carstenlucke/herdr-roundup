@@ -374,7 +374,8 @@ on macOS, and can be dragged between 44 and 480px). Top to bottom:
   `herdr-app status`. The mod never writes the install itself. Without an
   installed agent a `warning` toast says what to tell one's own.
 - **The files panel follows the focused pane's folder** (for a mod pane, the
-  first terminal of its tab), on its machine. Each folder keeps its open
+  first terminal of its tab), on its machine; not to the repo's top where
+  its own delta pane went (`git -C`). Each folder keeps its open
   folders, selection and preview (the last 50). Files show at once; git
   fills in its marks without moving a row. A local folder refreshes when
   anything under it changes (`watchFolder`), any folder every 10s, slower
