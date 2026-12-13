@@ -38,7 +38,7 @@ export const boundedExec = (exec, after) => (cmd, args, opts = {}) =>
 // put(kind, job, start): start(task) runs task(env) in a task of the panel (cx.spawn) when the
 // worker isn't running; task returns once both places are empty.
 export function worker() {
-  const w = { wants: { diff: null, git: null }, seq: { diff: 0, git: 0 }, n: 0, busy: false, killed: new Set(), opened: null };
+  const w = { wants: { diff: null, git: null }, seq: { diff: 0, git: 0 }, n: 0, busy: false, killed: new Set(), opened: null, unclear: null };
   async function loop(env) {
     try {
       for (;;) {
@@ -108,7 +108,7 @@ async function reclaim(env, job, stop, pane) {
 // ── a diff ───────────────────────────────────────────────────────────────────────────────
 // job: { ctx, on, tops, top, root, file, untracked, place, keep, tab, pane } (tab and pane: what
 // was focused when it was asked for: a second Shift-Space plans from the same tab as the first).
-export async function showDiff(env, job, stop, w = { killed: new Set(), opened: null }) {
+export async function showDiff(env, job, stop, w = { killed: new Set(), opened: null, unclear: null }) {
   const { ctx, on, tops, top, file, untracked, place, keep } = job;
   // A pane the request before opened for the panel's keys and left to this one, overtaken.
   const handed = w.opened;
@@ -134,9 +134,10 @@ export async function showDiff(env, job, stop, w = { killed: new Set(), opened: 
   if (stop() || !env.current(ctx)) return;
   // The sessions there are before a pane opens (hunk): the new one is then told apart, also for
   // all changes. Then planned again: a pane may have come meanwhile.
-  let mark = null;
+  let mark = null, unknown = false;
   if (p.open && tool.mark) {
     mark = await tool.mark(io);
+    unknown = !mark;
     if (stop() || !env.current(ctx)) return;
     ({ p, all } = await plan());
     if (stop() || !env.current(ctx)) return;
@@ -145,6 +146,10 @@ export async function showDiff(env, job, stop, w = { killed: new Set(), opened: 
     if (p.focus) env.run("pane.focus", { pane: p.reuse });
     // That pane took the keyboard from the panel: asked from its keys too, this one takes it back.
     else if (keep && handed === p.reuse) await reclaim(env, job, stop, p.reuse);
+    // A pane opened without knowing the sessions before it: its own isn't known yet, and
+    // telling the repo's sessions now could reach only an old one. Not told, for as long as
+    // the new one may take to register.
+    if (w.unclear?.pane === p.reuse && env.now() < w.unclear.until) return untold(env, tool, stop, file);
     return tell(env, tool, io, stop, { file, mark: null, wait: SHOWN_WAIT });
   }
   // terminal.open right splits the pane focused then: in another tab than the one asked from
@@ -200,7 +205,13 @@ export async function showDiff(env, job, stop, w = { killed: new Set(), opened: 
   }
   // The next request plans only once the old pane is gone (one still shown isn't ended again).
   if (ended) await until(env, GONE_MS, () => !env.panes().some((x) => x.pane === old.pane));
+  if (unknown) { w.unclear = { pane: fresh.pane, until: env.now() + FRESH_WAIT }; return untold(env, tool, stop, file); }
   return tell(env, tool, io, stop, { file, mark, wait: FRESH_WAIT });
+}
+
+// A file that couldn't be told: said, for a request not overtaken.
+function untold(env, tool, stop, file) {
+  if (file && tool.file === "steer" && !stop()) env.toast({ title: `${tool.name} couldn't be told the file`, body: `${file}: pick it there`, level: "info", timeout: 3000 });
 }
 
 // A tool that is told the file (hunk). After a pane opened (mark), its new session is waited

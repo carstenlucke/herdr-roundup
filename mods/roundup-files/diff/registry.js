@@ -20,7 +20,8 @@
 //              "argv" (a run of its own: the pane showing the last one is replaced), or
 //              null (not at all: the pane only opens)
 //   live       whether a running pane follows the working tree by itself
-//   mark(io)   optional, before a pane opens: what `steer` needs to tell the new pane apart
+//   mark(io)   optional, before a pane opens: what `steer` needs to tell the new pane apart;
+//              null when that couldn't be learned (then the new pane is told nothing)
 //   steer(io, { file, mark, wait })  with file "steer": "shown", "missing" (the tool doesn't
 //              list the file), "none" (no running pane answered) or "stopped" (io.stop() said
 //              the request was overtaken). Without a file: waits for the new pane to answer.

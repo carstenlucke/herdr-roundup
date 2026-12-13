@@ -16,7 +16,7 @@ const deltaArgv = (file) => DELTA.argv({ top: TOP, file, untracked: false });
 // long an ended run's pane takes to go, `register`: how long a new hunk pane's session takes, `old`:
 // hunk sessions there from the start, `hang`: exec never answers, `lists(file)`: whether hunk
 // lists the file.
-function herdr({ show = 300, end = 200, register = 500, old = [], hang = false, lists = () => true } = {}) {
+function herdr({ show = 300, end = 200, register = 500, old = [], hang = false, lists = () => true, unknown = 0 } = {}) {
   let t = 0, n = 0;
   const timers = [];
   const w = { panes: [{ pane: "p0", tab: "a", terminal: "t0", cwd: TOP, program: { key: "claude", name: "Claude", shell: false } }], argv: new Map([["t0", ["claude"]]]),
@@ -38,6 +38,7 @@ function herdr({ show = 300, end = 200, register = 500, old = [], hang = false, 
     ...w.panes.filter((p) => program(w.argv.get(p.terminal)) === "hunk" && t - w.born.get(p.terminal) >= register).map((p) => ({ sessionId: `s-${p.terminal}`, repoRoot: TOP }))];
   const exec = (cmd, args) => {
     if (w.hang) return new Promise(() => {});
+    if (args[1] === "list" && unknown > 0) { unknown--; return Promise.resolve({ code: 1, stdout: "", stderr: "daemon busy" }); }
     if (args[1] === "list") return Promise.resolve({ code: 0, stdout: JSON.stringify({ sessions: sessions() }) });
     if (args[1] === "navigate") { const ok = lists(args[4]); if (ok) w.navigated.push([args[2], args[4], t]); return Promise.resolve({ code: ok ? 0 : 1, stdout: "" }); }
     return Promise.resolve({ code: 0, stdout: "" });
@@ -239,7 +240,7 @@ test("flow: asked from the panel's keys, the panel takes the keyboard back once 
 });
 
 // B comes after A's run, before A's pane shows (A opens at 0, its pane shows at 300 ms).
-const afterRun = (h, job) => [[100, () => { assert.ok(h.w.runs.length, "A ran already"); h.put("diff", job); }]];
+const afterRun = (h, job, at = 100) => [[at, () => { assert.ok(h.w.runs.length, "A ran already"); assert.equal(h.w.panes.length, 1, "A's pane doesn't show yet"); h.put("diff", job); }]];
 
 test("flow: no new pane, asked from the keys: the step ends, no keyboard taken back, no session told", async () => {
   for (const tool of [HUNK, DELTA]) {
@@ -264,6 +265,19 @@ test("flow: B after A's run, before its pane shows: one pane, B shown, and one k
     assert.equal(h.w.navigated.at(-1)?.[1], "b.ts");
     assert.ok(!h.w.navigated.some(([, f]) => f === "a.ts"));
     assert.equal(h.w.reclaimed, keep ? 1 : 0, keep ? "B takes it back from the pane A opened" : "A was overtaken, B was asked from a button");
+  }
+});
+
+test("flow: the sessions before the pane opened aren't known: no old session is told, also not by B waiting", async () => {
+  for (const withB of [false, true]) {
+    const h = herdr({ register: 3000, old: ["old"], unknown: 3 });
+    h.tools(HUNK);
+    h.put("diff", { file: "a.ts" });
+    // mark asks three times (300 ms apart): A runs at 600 ms, its pane shows at 900.
+    await h.drive(30000, withB ? afterRun(h, { file: "b.ts" }, 700) : []);
+    assert.equal(h.w.runs.filter((r) => r === "terminal.open").length, 1, "the pane opens");
+    assert.ok(!h.w.navigated.some(([id]) => id === "old"), `${withB ? "B" : "A"}: the old session isn't told (it would look shown)`);
+    assert.match(h.w.toasts.at(-1)?.title ?? "", /couldn't be told the file/);
   }
 });
 

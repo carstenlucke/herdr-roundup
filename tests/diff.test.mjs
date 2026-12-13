@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   TOOLS, AUTO, byId, withRole, choose, FRESH_WAIT, SHOWN_WAIT, PROBE_TRUST, installed, probe, unasked, repoFile, machineOf, shows, argvs, inRepo, logicalTop, toolPanes, diffPlan, gitPlan,
-  sessionIds, navigateArgs, steer, sessionsNow, program, launched, unwrap, foreground, replaceable, foregroundIn, bounded,
+  sessionIds, navigateArgs, steer, sessionsNow, listed, sessionsBefore, program, launched, unwrap, foreground, replaceable, foregroundIn, bounded,
 } from "../mods/roundup-files/diff.js";
 
 // A pane whose terminal is named after it ("p2" → "t-p2"), so argv can be given per pane.
@@ -358,9 +358,18 @@ test("steer: a request overtaken stops before it tells; without a file it waits 
   assert.ok(c2.now() >= 900 && !fresh.calls.some((x) => x.startsWith("session navigate")), "waited for the new session, told nothing");
 });
 
-test("sessionsNow: the repo's ids, empty when hunk fails", async () => {
+test("sessionsNow: the repo's ids; an empty list or no daemon is empty, no answer is not known", async () => {
   assert.deepEqual([...await sessionsNow({ exec: hunk(() => [["a", TOP], ["b", "/x"]], () => true).exec, on: null, tops: [TOP] })], ["a"]);
-  assert.deepEqual([...await sessionsNow({ exec: () => Promise.reject(new Error("no")), on: null, tops: [TOP] })], []);
+  assert.equal(await sessionsNow({ exec: () => Promise.reject(new Error("no")), on: null, tops: [TOP] }), null);
+  assert.deepEqual([...listed({ code: 0, stdout: '{"sessions": []}' }, [TOP])], [], "hunk 0.25.0 without a daemon (live)");
+  assert.deepEqual([...listed({ code: 0, stdout: "No session daemon is running." }, [TOP])], []);
+  assert.equal(listed({ code: null, stdout: "" }, [TOP]), null, "an exec that never answered (boundedExec)");
+  assert.equal(listed({ code: 1, stdout: "" }, [TOP]), null);
+  assert.equal(listed({ code: 0, stdout: "{}" }, [TOP]), null, "not the list");
+  let n = 0;
+  const flaky = async (...x) => (++n < 3 ? { code: 1, stdout: "" } : hunk(() => [["a", TOP]], () => true).exec(...x));
+  assert.deepEqual([...await sessionsBefore({ exec: flaky, ...clock(), on: null, tops: [TOP] })], ["a"], "asked again");
+  assert.equal(await sessionsBefore({ exec: async () => ({ code: 1 }), ...clock(), on: null, tops: [TOP] }), null, "three times, then not known");
 });
 
 test("hunk as a tool: its mark is the sessions before the pane opens, and steer tells only the new one", async () => {

@@ -46,10 +46,32 @@ export async function steer({ exec, sleep, on, tops, file, before = null, wait =
   }
 }
 
-// The session ids the repo has now (for `before`).
+// The repo's session ids in an answer of `session list --json`: a Set, or null when the answer
+// says nothing (none, an error, output that isn't the list). A list without sessions is known
+// to be empty: hunk 0.25.0 prints `{"sessions": []}` also when no daemon runs (live), an older
+// one "No session daemon is running.". A first hunk must be able to start.
+export function listed(r, tops) {
+  if (r?.code !== 0) return null;
+  const out = String(r.stdout ?? "");
+  if (/^\s*(No session daemon is running|No active Hunk sessions)/.test(out)) return new Set();
+  try { if (!Array.isArray(JSON.parse(out)?.sessions)) return null; } catch { return null; }
+  return new Set(sessionIds(out, tops));
+}
+
+// The session ids the repo has now (for `before`), null when that isn't known.
 export async function sessionsNow({ exec, on, tops }) {
   const r = await exec("hunk", ["session", "list", "--json"], { on, timeout: 5000 }).catch(() => null);
-  return new Set(r?.code === 0 ? sessionIds(r.stdout, tops) : []);
+  return listed(r, tops);
+}
+
+// mark: the sessions before a pane opens, asked up to three times; null when still not known.
+// Taking an unknown list for an empty one would take an old session for the new pane's.
+export async function sessionsBefore(io) {
+  for (let i = 0; ; i++) {
+    const s = await sessionsNow(io);
+    if (s || i === 2 || io.stop?.()) return s;
+    await io.sleep(300);
+  }
 }
 
 export default {
@@ -61,6 +83,6 @@ export default {
   argv: () => ["hunk", "diff", "--watch"],
   file: "steer", live: true,
   // The sessions there are before a pane opens: the new pane's is the one to steer.
-  mark: (io) => sessionsNow(io),
+  mark: (io) => sessionsBefore(io),
   steer: (io, { file, mark, wait }) => steer({ ...io, file, before: mark, wait }),
 };
