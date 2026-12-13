@@ -48,6 +48,10 @@ const SOURCES = ["git", "disk"];
 // Shared: what the context menu (a popup copy of this mod) asks the panel to do. `from` names
 // the panel copy that opened it: every shown copy reads the request, only that one runs it.
 const REQUEST = `${NAME}.request`;
+// Shared: the view, "all" | "changed". The tab bar's Files and Changes buttons write it
+// (roundup-tabs/panel.js) and show which one holds; the panel takes over what stands there.
+const VIEW = `${NAME}.view`;
+const isView = (v) => VIEWS.some(([id]) => id === v);
 
 const message = (e) => String(e?.message ?? e);
 
@@ -64,7 +68,9 @@ export default class Files extends View {
     this.scroll = VirtualListScrollHandle.new();
     let prefs = {};
     try { prefs = JSON.parse(localStorage.getItem("prefs") ?? "{}"); } catch {}
-    this.view = VIEWS.some(([v]) => v === prefs.view) ? prefs.view : "all";
+    const asked = shared(VIEW);
+    this.view = isView(asked) ? asked : isView(prefs.view) ? prefs.view : "all";
+    if (asked !== this.view && !checking()) setShared(VIEW, this.view);
     this.source = SOURCES.includes(prefs.source) ? prefs.source : "git";
     this.saved = new Map();
     this.width = 368; this.measuredWidth = null; this.query = ""; this.hits = null; this.searchSeq = 0; this.shown = [];
@@ -138,13 +144,27 @@ export default class Files extends View {
   }
 
   setView(view, cx) {
-    if (view === this.view || !VIEWS.some(([v]) => v === view)) return;
+    if (view === this.view || !isView(view)) return;
+    this.takeView(view);
+    if (shared(VIEW) !== view) setShared(VIEW, view);
+    if (this.query.trim()) this.search(this.query, cx);
+    cx.notify();
+  }
+
+  takeView(view) {
     this.view = view;
     this.savePrefs();
     this.hits = null; this.searchSeq++;
-    if (this.query.trim()) this.search(this.query, cx);
     this.scrollTo = this.cursor || null;
-    cx.notify();
+  }
+
+  // The view the tab bar asked for (VIEW), taken over while drawing: no notify here, and a
+  // search typed already runs after the draw.
+  adoptView(cx) {
+    const asked = shared(VIEW);
+    if (asked === this.view || !isView(asked)) return;
+    this.takeView(asked);
+    if (this.query.trim()) cx.spawn(async (cx) => this.search(this.query, cx));
   }
 
   // The index of the other source is read on the next search (ensureIndex compares sources);
@@ -952,6 +972,7 @@ export default class Files extends View {
 
   render(cx) {
     if (this.menu) return this.renderMenu();
+    this.adoptView(cx);
     this.sync(cx);
     const req = shared(REQUEST);
     if (req && req.n !== this.seenRequest) {

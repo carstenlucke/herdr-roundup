@@ -160,13 +160,6 @@
                       "content": {
                         "mod": "roundup-files"
                       }
-                    },
-                    {
-                      "id": "changes",
-                      "type": "block",
-                      "content": {
-                        "mod": "changes"
-                      }
                     }
                   ]
                 }

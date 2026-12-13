@@ -130,9 +130,11 @@ on macOS, and can be dragged between 44 and 480px). Top to bottom:
   Close pane), then "Ask before closing a pane" with the same three
   choices. A terminal outside a tab has no pane: its menu leaves out
   Rename, Split, Zoom and Close pane.
-- **Side panel** on the right, hidden at first (368px, 280–900px): a stack
-  of `roundup-files` and Herdr's `changes`, picked with the Files and
-  Changes buttons at the right of the tab bar. `roundup-files` is a card
+- **Side panel** on the right, hidden at first (368px, 280–900px):
+  `roundup-files` alone. The Files and Changes buttons at the right of the
+  tab bar show it in its view All and Changed (shared `roundup-files.view`;
+  the button of what shows hides it), kept per space. Herdr's `changes`
+  panel is not in the layout. `roundup-files` is a card
   (radius 10, 1px `border`, `background`), top to bottom:
   - **Header** (42px): "Files" in semibold, a switch **All | Changed** (24px,
     `raised` behind, the chosen one on `background`; Changed carries the
@@ -485,8 +487,7 @@ on macOS, and can be dragged between 44 and 480px). Top to bottom:
       "background", lone: true, border 1 "border", focus 1 "accent",
       header { mod "roundup-pane", height 30, top, reveal "always" } }`
     - `panel` column (hidden, px 368, min 280, max 900) → `panel-body`
-      stack (active `files`): `files` block with `roundup-files`, shipped
-      `changes`
+      stack (active `files`): `files` block with `roundup-files`
   - `status` block (px 28): shipped `workspace-status`
 
 Only `brand`, `sidebar-footer`, `spaces`, `tabs`, `files` and the pane
@@ -734,7 +735,7 @@ written by `scripts/build-icons.mjs` (`docs/adr/0002-file-icon-set.md`);
 Herdr's `chevron-right`, `chevron-down`, `chevron-left`, `branch`,
 `search`.
 
-**Shipped mods used:** `changes`, `workspace-status`, plus
+**Shipped mods used:** `workspace-status`, plus
 `picker`, `menu` and `machine-add` as overlays.
 
 **Keys:** the `layout:Herdr-Roundup` section binds `cmd-w` to
@@ -927,8 +928,8 @@ of global `tab.close` and `pane.close`.
   In the question, Enter right away cancels; Tab, then Enter closes.
 - In a light and a dark theme, every avatar letter and badge count can be
   read.
-- The Files button shows `roundup-files`; Changes still shows Herdr's diff
-  panel.
+- The Files button shows `roundup-files` in All, Changes in Changed; the
+  panel's own switch moves the highlight between the two buttons.
 - In a repo with a modified, a new, a staged, a deleted and an ignored
   file, the branch row shows the branch and `↑n ↓n` as `git status -sb`
   does; the files show `M`, `?`, `A` and their `+N −N`, the ignored one is
