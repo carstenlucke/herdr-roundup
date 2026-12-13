@@ -101,12 +101,20 @@ test("choose: the chosen tool where the machine has it, else the first it has, a
   assert.equal(choose(AUTO, () => undefined).tool, null, "not asked yet: none is known to be there");
 });
 
-test("delta: one run per file against HEAD, an untracked file against nothing, paths from the repo's top", () => {
-  const head = ["git", "--literal-pathspecs", "-C", TOP, "-c", 'core.pager=delta --paging=always --pager="less -R -+F -+X"', "diff"];
-  assert.deepEqual(deltaArgv(null), [...head, "HEAD"]);
-  assert.deepEqual(deltaArgv("src/a*.ts", false), [...head, "HEAD", "--", "src/a*.ts"]);
-  assert.deepEqual(deltaArgv("new.txt", true), [...head, "--no-index", "--", "/dev/null", "new.txt"]);
+test("delta: one git call per file, delta as pager.diff and the diff as an alias of this run, paths from the repo's top", () => {
+  const head = ["git", "--literal-pathspecs", "-C", TOP, "-c", 'pager.diff=delta --paging=always --pager="less -R -+F -+X"', "-c"];
+  const all = deltaArgv(null), one = deltaArgv("src/a*.ts", false), fresh = deltaArgv("new.txt", true);
+  assert.deepEqual(all.slice(0, 7), head);
+  assert.deepEqual(all.slice(8), ["roundup-diff"]);
+  assert.deepEqual(one.slice(8), ["roundup-diff", "src/a*.ts"]);
+  assert.equal(one[7], all[7], "a file and all of them: the same diff");
+  assert.match(all[7], /^alias\.roundup-diff=!unset GIT_PAGER; /, "GIT_PAGER would beat pager.diff");
+  assert.match(all[7], /rev-parse -q --verify HEAD\) \|\| \{ test \$\? = 1 \|\| exit 1; /, "without a commit the empty tree; a fatal error stays one");
+  assert.match(all[7], /exec git diff "\$b" --$/);
+  assert.match(fresh[7], /^alias\.roundup-diff=!unset GIT_PAGER; exec git diff --no-index -- \/dev\/null$/);
+  assert.ok(!all.some((a) => a.startsWith("core.pager")), "core.pager loses to the person's pager.diff");
   assert.equal(DELTA.mine(["git", "diff", "HEAD"]), false, "a git diff of someone's own");
+  assert.equal(DELTA.mine([...all.slice(0, 7), "alias.roundup-diff=!sh", "roundup-diff"]), false, "another alias of that name");
 });
 
 test("launch: the program at its place, behind Herdr's shell launcher only in its exact form", () => {

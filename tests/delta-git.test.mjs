@@ -1,0 +1,63 @@
+// node --test 'tests/*.test.mjs' (Node 22.15 or later).
+// roundup-files' delta run (diff/delta.js) against real git repos in temp folders: what the git call
+// it starts prints. Without a terminal git starts no pager, so delta isn't needed here; that the
+// pager beats GIT_PAGER and the person's pager.diff needs a terminal (FIL-132, live check).
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { tempDir, cleanup, git, write, repo, commit } from "./support/git-repo.mjs";
+import { byId } from "../mods/roundup-files/diff.js";
+
+after(cleanup);
+
+const DELTA = byId("delta");
+// The run as Herdr would start it, its output without a terminal, and its exit code. GIT_PAGER is
+// set as a person may have it: the run doesn't need it unset.
+function show(top, file = null, untracked = false) {
+  const [cmd, ...args] = DELTA.argv({ top, file, untracked });
+  const r = spawnSync(cmd, args, { encoding: "utf8", env: { ...process.env, GIT_PAGER: "cat" } });
+  return { out: r.stdout, err: r.stderr, code: r.status };
+}
+// The files a diff names.
+const named = (out) => [...out.matchAll(/^diff --git a\/(.*) b\//gm)].map((m) => m[1]).sort();
+
+test("delta's run before the first commit: against the empty tree, a file and all of them", () => {
+  for (const format of ["sha1", "sha256"]) {
+    const dir = tempDir(`roundup-delta-${format}-`);
+    git(dir, "init", "-q", `--object-format=${format}`);
+    write(dir, { "a.txt": "a\n", "b.txt": "b\n" });
+    git(dir, "add", "a.txt", "b.txt");
+    const one = show(dir, "a.txt");
+    assert.equal(one.code, 0, `${format}: ${one.err}`);
+    assert.deepEqual(named(one.out), ["a.txt"], format);
+    assert.match(one.out, /^\+a$/m);
+    assert.deepEqual(named(show(dir).out), ["a.txt", "b.txt"], `${format}: all changes`);
+  }
+});
+
+test("delta's run against HEAD: staged and unstaged together, a name with * or named HEAD as written", () => {
+  const dir = repo({ "kept.txt": "k\n", "a*.txt": "1\n", "ab.txt": "1\n", "HEAD": "h\n" });
+  write(dir, { "new.txt": "n\n" });
+  git(dir, "add", "new.txt");
+  write(dir, { "new.txt": "n\nmore\n", "a*.txt": "2\n", "ab.txt": "2\n", "HEAD": "h2\n" });
+  const am = show(dir, "new.txt");
+  assert.equal(am.code, 0, am.err);
+  assert.match(am.out, /^\+n$/m, "AM: what was staged");
+  assert.match(am.out, /^\+more$/m, "AM: and what changed after");
+  assert.deepEqual(named(show(dir, "a*.txt").out), ["a*.txt"], "* is no pattern");
+  assert.deepEqual(named(show(dir, "HEAD").out), ["HEAD"], "a file named HEAD is no revision");
+  assert.deepEqual(named(show(dir).out), ["HEAD", "a*.txt", "ab.txt", "new.txt"]);
+});
+
+test("delta's run on a file git doesn't know: compared with nothing; outside a repo: an error, no diff", () => {
+  const dir = repo({ "kept.txt": "k\n" });
+  write(dir, { "sub/new.txt": "fresh\n" });
+  const r = show(dir, "sub/new.txt", true);
+  assert.equal(r.code, 1, "--no-index ends with 1 when the two differ");
+  assert.match(r.out, /^\+fresh$/m);
+  assert.deepEqual(show(dir).out, "", "nothing changed that git knows");
+  const plain = tempDir("roundup-delta-plain-");
+  const out = show(plain, "a.txt");
+  assert.notEqual(out.code, 0, "rev-parse's fatal 128 isn't taken for a repo without a commit");
+  assert.equal(out.out, "");
+});
