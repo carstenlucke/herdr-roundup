@@ -5,12 +5,12 @@
 import { test, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { herdr, reset, mount, space, tab, pane, terminal, program, waitFor } from "./support/harness.mjs";
+import { herdr, reset, mount, space, tab, pane, terminal, program, waitFor, clock } from "./support/harness.mjs";
 import { cleanup, write, repo } from "./support/git-repo.mjs";
-import { byId } from "../mods/roundup-files/diff.js";
+import { byId, unwrap, sameRun } from "../mods/roundup-files/diff.js";
 
 const Files = (await import("../mods/roundup-files/main.js")).default;
-const DELTA = byId("delta");
+const DELTA = byId("delta"), HUNK = byId("hunk");
 const inShell = (argv) => ["/bin/zsh", "-lic", '"$@"; exec "$0" -li', "/bin/zsh", ...argv];
 
 beforeEach(reset);
@@ -96,4 +96,66 @@ test("FIL-88: a worktree inside the repo: its delta doesn't hold the repo's pane
   write(top, { ".claude/worktrees/task/x.txt": "x\n" });
   focus(pane("p2", "tb1", { terminal: "t2", cwd: wt, program: program("git") }), DELTA.argv({ top: wt, file: "x.txt" }));
   assert.equal(view.root, wt);
+});
+
+// Herdr for the panel's own worker (main.js's starter): a tab opened shows 300 ms later in the
+// repo's top, focused, a split beside a pane 300 ms later, an ended run goes 200 ms later; a
+// hunk pane registers its session 500 ms after it showed. Every change is shown to the panel
+// (sync), as its timer would.
+function world(env, tool) {
+  const { view, cx, top, focus, world: w } = env;
+  const runs = [], navigated = [], born = new Map();
+  let n = 10;
+  const later = (ms, fn) => clock.schedule(ms, fn, cx);
+  const argvOf = (t) => w.terminals.find((x) => x.address === t)?.argv ?? null;
+  const add = (tb, argv) => { const id = `p${++n}`; born.set(id, clock.now); focus(pane(id, tb, { terminal: `t${n}`, cwd: top, program: program(tool === HUNK ? "hunk" : "git") }), argv, { tab: tb }); };
+  herdr.onRun(({ name, args }) => {
+    runs.push(name);
+    if (name === "terminal.open" && args.place === "tab") later(300, () => add("tb9", ["/bin/zsh", "-lic", '"$@"; exec "$0" -li', "/bin/zsh", ...args.argv]));
+    if (name === "pane.split") later(300, () => add(w.panes.find((p) => p.pane === args.pane).tab, args.argv));
+    if (name === "pane.focus") { const p = w.panes.find((x) => x.pane === args.pane); focus(p, undefined, { tab: p.tab }); }
+    if (name === "terminal.kill") later(200, () => {
+      w.panes = w.panes.filter((p) => p.terminal !== args.terminal); w.terminals = w.terminals.filter((t) => t.address !== args.terminal);
+      herdr.set({ panes: w.panes, terminals: w.terminals });
+      view.sync(cx);
+    });
+  });
+  herdr.onExec((c) => {
+    if (c.command !== "hunk") return undefined;
+    if (c.args[1] === "navigate") { navigated.push(c.args[4]); return { stdout: "{}" }; }
+    const live = w.panes.filter((p) => p.program.key === "hunk" && clock.now - born.get(p.pane) >= 500);
+    return { stdout: JSON.stringify({ sessions: live.map((p) => ({ sessionId: `s-${p.pane}`, repoRoot: top })) }) };
+  });
+  herdr.onHc((c) => (c.args[0] === "get" ? { stdout: JSON.stringify({ foreground: { argv: unwrap(argvOf(c.args[1])) } }) } : undefined));
+  view.diffTool = async () => tool;
+  clock.useFakeNow();
+  const drive = async () => { for (let i = 0; i < 3000 && view.flow.busy; i++) await clock.advance(10); assert.equal(view.flow.busy, false, "the worker is idle"); };
+  return { runs, navigated, drive };
+}
+
+test("FIL-137: Shift-Space twice (or three times) from a subfolder: the tab the first opens in the repo's top carries the next", async () => {
+  for (const [tool, files] of [[HUNK, ["s.txt", "t.txt"]], [DELTA, ["s.txt", "t.txt"]], [HUNK, ["s.txt", "t.txt", "u.txt"]]]) {
+    reset();
+    const env = await onSub();
+    const { view, cx, top, sub } = env;
+    const { runs, navigated, drive } = world(env, tool);
+    const what = `${tool.id}, ${files.length} requests`;
+    view.showDiff(files[0], "tab", cx);
+    for (const f of files.slice(1)) {
+      await clock.advance(100);
+      assert.equal(view.root, sub, `${what}: asked before the first one's tab shows`);
+      view.showDiff(f, "tab", cx);
+    }
+    await drive();
+    assert.equal(view.root, top, `${what}: the panel followed the new tab to the top (a new ctx)`);
+    assert.equal(runs.filter((r) => r === "terminal.open").length, 1, what);
+    const last = `sub/${files.at(-1)}`;
+    if (tool === HUNK) assert.deepEqual(navigated, [last], `${what}: the last file told, no other`);
+    else {
+      assert.ok(runs.includes("pane.split"), `${what}: B's run beside A's`);
+      const left = env.world.panes.filter((p) => p.program.key === "git");
+      assert.equal(left.length, 1, `${what}: one delta pane`);
+      assert.ok(sameRun(env.world.terminals.find((t) => t.address === left[0].terminal).argv, DELTA.argv({ top, file: last })), `${what}: it shows ${last}`);
+    }
+  }
 });

@@ -281,6 +281,30 @@ test("flow: Shift-Space twice, B after A's run: one tab, B shown (A's own tab in
   assert.equal(g.w.runs.filter((r) => r === "terminal.open").length, 1, "lazygit: one tab, the second click brings it to the front");
 });
 
+test("flow: a tab the worker opened carries only a request that was asked from the same tab and waited then", async () => {
+  // A opens tab U from a; while A waits for its session, B is asked in tab v, then U is chosen by hand.
+  const h = herdr({ show: 300, register: 2000 });
+  h.tools(HUNK);
+  h.put("diff", { file: "a.ts", place: "tab", tab: "a" });
+  let u = null;
+  await h.drive(30000, [[500, () => { u = h.w.tab; h.w.tab = "v"; h.put("diff", { file: "b.ts", place: "tab", tab: "v" }); }], [600, () => { h.w.tab = u; }]]);
+  assert.notEqual(u, "a", "A's tab was in front");
+  assert.equal(h.w.runs.filter((r) => r === "pane.focus").length, 0, "B, asked in v, isn't carried into U by A's move");
+  assert.ok(!h.w.navigated.some(([, f]) => f === "b.ts"));
+  // Once the worker was idle, a tab it opened and chosen by hand later is the person's.
+  const g = herdr({ show: 300 });
+  g.tools(HUNK);
+  g.put("diff", { file: "a.ts", place: "tab", tab: "a" });
+  await g.drive();
+  const opened = g.w.tab;
+  g.w.tab = "a";
+  g.env.tool = async () => { g.w.tab = opened; return HUNK; };
+  g.put("diff", { file: "b.ts", place: "tab", tab: "a" });
+  await g.drive();
+  assert.equal(g.w.runs.filter((r) => r === "pane.focus").length, 0);
+  assert.ok(!g.w.navigated.some(([, f]) => f === "b.ts"));
+});
+
 test("flow: asked from the panel's keys, the panel takes the keyboard back once the new pane took it", async () => {
   const h = herdr();
   h.tools(HUNK);
