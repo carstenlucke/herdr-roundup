@@ -879,6 +879,8 @@ of global `tab.close` and `pane.close`.
   render; past the search limits a folder is searched in part.
 - **No search from the disk on Windows yet** (issue #10): `Get-ChildItem
   -Recurse` walks into the pruned folders before dropping them.
+- **Windows without WSL: a tab's diff run isn't recognized** (on purpose,
+  2026-12-13): it runs behind PowerShell, so delta opens a tab per diff.
 - **A slow window answer drops the key:** a floating preview that doesn't
   answer a probe within 1500ms loses `roundup-preview.float`; the next
   Space or double-click replaces it.

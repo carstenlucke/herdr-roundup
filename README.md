@@ -48,6 +48,12 @@ herdr-app do layout.switch '{"name":"Herdr-Roundup"}'
 
 `sync.sh` copies the layout, the `roundup-*` mods and the themes (copies, not symlinks: Herdr App doesn't load a mod's own SVGs through a symlink), and replaces only the `layout:Herdr-Roundup` section of your `keys.json`. Sizes, hidden columns and theme picks you change by clicking stay in `layouts/.state/`.
 
+## Where it runs
+
+- **macOS:** where Roundup is built and tested; CI runs on macOS.
+- **Linux, and Windows with WSL:** the same ways as on macOS (Herdr starts programs there through the same kind of shell), but not checked live there yet.
+- **Windows without WSL:** runs, with limits, and new features come without a promise for it. Known limits: no search from the disk (#10); no agent integrations (#53); with delta, every diff shown in a tab opens another tab, as Roundup doesn't recognize runs Herdr starts through PowerShell (it never reuses, replaces or ends them); hunk doesn't run on Windows ARM64 (its bundled Bun).
+
 ## Agent integrations
 
 The pane header shows how full each agent's context window is and, for Claude Code and Codex on a subscription, where the 5-hour and the weekly limit stand. Installing the layout switches on none of the integrations behind the exact numbers: each one changes your agent's own setup, so each one is yours to switch on, per agent.
