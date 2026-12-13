@@ -2,7 +2,7 @@
 // Which folder roundup-files shows: the focused pane's, with Herdr's state as fixtures.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { location } from "../mods/roundup-files/location.js";
+import { location, shownPane } from "../mods/roundup-files/location.js";
 
 // Space s1 (active, local) with tab t1 (a terminal in /a, a mod pane) and t2 (a preview tab:
 // mod panes only); space s2 on machine m with tab t3.
@@ -54,4 +54,23 @@ test("Without an active space or focus", () => {
   const last = new Map();
   assert.deepEqual(location(herdr({ spaces: [], focused: at(null, { cwd: "/x" }) }), last), { cwd: "/x", on: null });
   assert.equal(last.size, 0);
+});
+
+test("hold: the panel stays, before lastRoot is written; the pane asked about is the shown one (a preview's: its tab's terminal)", () => {
+  const last = new Map([["s1", { cwd: "/a/sub", on: null }]]);
+  const asked = [];
+  const hold = (p) => { asked.push(p.pane); return true; };
+  assert.deepEqual(location(herdr({ focused: at("p1", { terminal: "term1", cwd: "/a" }) }), last, hold), { hold: true });
+  assert.deepEqual(location(herdr({ focused: at("p2") }), last, hold), { hold: true }, "a focused preview: its tab's terminal decides");
+  assert.deepEqual(asked, ["p1", "p1"]);
+  assert.deepEqual(last.get("s1"), { cwd: "/a/sub", on: null }, "lastRoot stays the folder shown");
+  assert.deepEqual(location(herdr({ focused: at("p1", { terminal: "term1", cwd: "/a" }) }), last, () => false), { cwd: "/a", on: null }, "not held: followed as before");
+  assert.deepEqual(location(herdr({ focused: at("p3", { tab: "t2" }) }), new Map(), hold), { cwd: "/a", on: null }, "a tab without terminals has no pane to hold");
+});
+
+test("shownPane: the focused pane, a mod pane's first terminal in its tab, else none and the focused tab", () => {
+  const h = herdr({ focused: at("p2") });
+  assert.deepEqual(shownPane(h), { pane: PANES[0], tab: "t1" });
+  assert.deepEqual(shownPane(herdr({ focused: at("p3", { tab: "t2" }) })), { pane: null, tab: "t2" });
+  assert.deepEqual(shownPane(herdr({ focused: null })), { pane: null, tab: null });
 });

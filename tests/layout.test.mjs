@@ -28,7 +28,7 @@ const THEME_COLORS = new Set(["background", "surface", "canvas", "chrome", "popo
   "working", "blocked", "done", "idle", "unknown", ...Array.from({ length: 16 }, (_, i) => `ansi${i}`)]);
 
 // Herdr's shipped mods this layout places as they are.
-const SHIPPED = new Set(["changes", "workspace-status"]);
+const SHIPPED = new Set(["workspace-status"]);
 const roundupMods = readdirSync(repo("mods")).filter((d) => d.startsWith("roundup-") && statSync(repo(`mods/${d}`)).isDirectory());
 
 // LAY-01
@@ -127,7 +127,7 @@ test("the blocks the mods look up exist with the right shape", () => {
   assert.equal(body?.type, "stack", `${FILE}: block "panel-body" must be a stack, got ${JSON.stringify(body?.type)}`);
   assert.ok(blocks.get("panel-body").at.startsWith(blocks.get("panel").at + "."), `${FILE}: "panel-body" must sit inside "panel"`);
   const ids = body.children.map((c) => c.id);
-  for (const id of ["files", "changes"]) assert.ok(ids.includes(id), `${FILE}: "panel-body" holds ${JSON.stringify(ids)}, not "${id}"`);
+  assert.deepEqual(ids, ["files"], `${FILE}: "panel-body" holds roundup-files alone (Changes is its view Changed), got ${JSON.stringify(ids)}`);
 });
 
 // LAY-23

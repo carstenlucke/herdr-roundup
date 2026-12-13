@@ -1,8 +1,9 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, run, openOverlay, theme, window, shared, layout, settings, focused, props, nextCommand } from "herdr";
+import { spaces, run, openOverlay, theme, window, shared, setShared, layout, settings, focused, props, nextCommand } from "herdr";
 import { closeTab, closePane, tabName, tabLead } from "./close.js";
 import { menuView, shortcut } from "./menu.js";
+import { VIEW, panelNow, viewFor } from "./panel.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -76,9 +77,17 @@ export default class Tabs extends View {
 
   // The side panel is remembered per space: switching shows that space's choice
   // (closed if it never had one), and opening or closing it records it.
-  syncPanel(space, panel, body, enabled) {
+  // The panel in the view button `id` stands for (panel.js).
+  showPanel(id, enabled) {
+    const view = viewFor(id, enabled);
+    if (view && shared(VIEW) !== view) setShared(VIEW, view);
+    run("layout.select", { stack: "panel-body", child: "files" });
+    run("layout.show", { id: "panel" });
+  }
+
+  // `now`: the button the panel stands for as it shows (panelNow), null when hidden.
+  syncPanel(space, panel, now, enabled) {
     if (!space || !panel) return;
-    const now = panel.hidden ? null : body?.active ?? null;
     if (space.id !== this.space) {
       const first = this.space === undefined;
       this.space = space.id; this.pending = null;
@@ -86,7 +95,7 @@ export default class Tabs extends View {
         const stored = this.panels[space.id] ?? null, want = enabled.includes(stored) ? stored : null;
         if (want !== now) {
           this.pending = { want, until: Date.now() + 1000 };
-          if (want) { run("layout.select", { stack: "panel-body", child: want }); run("layout.show", { id: "panel" }); }
+          if (want) this.showPanel(want, enabled);
           else run("layout.hide", { id: "panel" });
           return;
         }
@@ -143,17 +152,18 @@ export default class Tabs extends View {
     const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
-    const panel = find(root, "panel"), body = find(root, "panel-body");
+    const panel = find(root, "panel");
     const enabled = shared("workspace.panels") ?? ["files", "changes"];
-    this.syncPanel(space, panel, body, enabled);
+    const now = panel ? panelNow(panel.hidden, shared(VIEW), enabled) : null;
+    this.syncPanel(space, panel, now, enabled);
     const panelButton = (id, label, icon) => {
-      const on = panel && !panel.hidden && body?.active === id;
+      const on = now === id;
       return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
         .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
         .on_click(() => {
           if (on) run("layout.hide", { id: "panel" });
-          else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
+          else this.showPanel(id, enabled);
         }).child(svg(icon).size(14)).child(label);
     };
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)

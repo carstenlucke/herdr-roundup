@@ -133,7 +133,7 @@ const DYNAMIC = {
   "roundup-tabs": ["win-max", "win-restore"], // window controls
   "roundup-workspace-chrome": ["refresh", "bot", "notes", "skip", "check", "settings", "plus", "circle-alert", "spinner"], // menu, footer, details
   "roundup-preview": ["more", "collapse", "expand", "toc", "to-tab", "close"], // iconButton, windowButton
-  "roundup-files": ["chevron-down", "chevron-right", "chevron-left", "link", "branch", "search"], // ICON()
+  "roundup-files": ["chevron-down", "chevron-right", "chevron-left", "link", "branch", "search", "diff", "commit"], // ICON()
 };
 test("every svg and png a mod draws exists, and none of its own lies unused", () => {
   const bad = [], used = new Set();

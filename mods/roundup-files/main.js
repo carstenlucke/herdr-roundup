@@ -4,6 +4,9 @@
 // opened, keyboard navigation, a context menu, and bounded read-only previews. A click on a
 // file selects it, a double-click shows it in roundup-preview's floating window, a
 // Cmd-double-click (Ctrl off macOS) or Enter in a tab of its own; Space opens and closes the window.
+// In Changed, Space shows the file's diff in the repo's diff pane (hunk, delta or lazygit: the
+// layout's "Diff tool"), and the
+// menu and two buttons beside the search open that pane or lazygit (diff.js, diff/).
 //
 // Modified from Herdr's shipped `files` mod (Apache-2.0): adapted from 0.1.13; Herdr's mod was
 // unchanged in 0.1.14, the version mod.json's cloned_from names. Parts follow
@@ -12,7 +15,8 @@
 // keys, the context menu as a popup of this mod. See THIRD_PARTY_NOTICES.md.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, InputState, Input, Scrollbar, Popup, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { spaces, panes, focused, readTextFile, watchFolder, theme, settings, window, props, notify, openOverlay, closeOverlay, shared, setShared, nextCommand, run } from "herdr";
+import * as host from "herdr";
+import { spaces, panes, terminals, focused, readTextFile, watchFolder, theme, settings, window, props, notify, openOverlay, closeOverlay, shared, setShared, nextCommand, run, exec, hc, checking } from "herdr";
 import { newPace, due, changed as changeDue, started, ended } from "./pace.js";
 import { iconFor, rootIcon } from "./icon.js";
 import { listDir, buildIndex, diskSearch, kinds, prunedName, realPath, homeOf } from "./disk.js";
@@ -22,8 +26,11 @@ import { openExternal, revealExternal, copy, sendToAgent } from "./actions.js";
 import { dirOf, baseOf, ancestors, relTo, join } from "./tree.js";
 import { diskRows, hitRows, changedRows, rowStatus } from "./rows.js";
 import { match, cursorAfter, outdated, classify, applyRecheck, STALE_AGE } from "./search.js";
-import { location } from "./location.js";
-import { ROW, menuItems, menuHeight, keyMenuAt, menuKey, moveIndex, clickAction, scriptRel } from "./input.js";
+import { location, shownPane } from "./location.js";
+import { ROW, NO_DIFF, menuItems, menuHeight, keyMenuAt, menuKey, moveIndex, clickAction, spaceAction, diffKey, scriptRel } from "./input.js";
+import { TOOLS, AUTO, byId, withRole, choose, howTo, installed, probe, unasked, repoFile, logicalTop, foregroundIn, bounded, pinned, machineOf } from "./diff.js";
+import { worker, boundedExec, SHOW_MS } from "./diff/flow.js";
+import { hostSystem } from "./paths.js";
 import { listNote, footerLines, linkTip, statusColor, changeColors, gitReason, noRepo, GIT_FAILED } from "./panel-text.js";
 // A copy of roundup-preview's: how it opens and which pane already shows a file. sync.sh
 // checks that the two copies match.
@@ -35,6 +42,8 @@ const ICON = (name) => `mods/${NAME}/${name}.svg`;
 const SAVED = 50;
 // How long ↑ ↓ rest on a row before the floating window follows to it.
 const FOLLOW_MS = 150;
+// How long `hc get` may take before a pane counts as not proven to run its tool (replaceable).
+const HC_MS = 3000;
 const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", cjs: "js", toml: "yaml", yml: "yaml", jsonc: "json", svelte: "html", vue: "html", htm: "html", sh: "bash", zsh: "bash" };
 const VIEWS = [["all", "All"], ["changed", "Changed"]];
 // What search in All reads: git's files (without ignored ones; the disk outside a repo and in
@@ -43,21 +52,39 @@ const SOURCES = ["git", "disk"];
 // Shared: what the context menu (a popup copy of this mod) asks the panel to do. `from` names
 // the panel copy that opened it: every shown copy reads the request, only that one runs it.
 const REQUEST = `${NAME}.request`;
+// Shared: the view, "all" | "changed". The tab bar's Files and Changes buttons write it
+// (roundup-tabs/panel.js) and show which one holds; the panel takes over what stands there.
+const VIEW = `${NAME}.view`;
+const isView = (v) => VIEWS.some(([id]) => id === v);
 
 const message = (e) => String(e?.message ?? e);
 
+// A folder without its trailing separator.
+const bare = (path) => String(path ?? "").replace(/[\\/]+$/, "");
+
 // The last terminal folder shown per space, with its machine (location.js).
 const lastRoot = new Map();
+// Which machine has which review tool (diff.js), for every copy of the panel.
+const tools = new Map();
+// The git client, and the stand-ins a toast has named: once per machine and tool.
+const GIT = withRole("git")[0];
+const told = new Set();
 
 export default class Files extends View {
   init(_props, cx) {
     this.menu = props()?.menu ?? null;
     if (this.menu) return;
     this.handle = cx.focus_handle();
+    this.after = (ms, f) => cx.timer.after(ms, f);
+    // exec in the diff's path, bounded (diff/flow.js), and the worker for the diff and lazygit.
+    this.exec = boundedExec(exec, this.after);
+    this.flow = worker();
     this.scroll = VirtualListScrollHandle.new();
     let prefs = {};
     try { prefs = JSON.parse(localStorage.getItem("prefs") ?? "{}"); } catch {}
-    this.view = VIEWS.some(([v]) => v === prefs.view) ? prefs.view : "all";
+    const asked = shared(VIEW);
+    this.view = isView(asked) ? asked : isView(prefs.view) ? prefs.view : "all";
+    if (asked !== this.view && !checking()) setShared(VIEW, this.view);
     this.source = SOURCES.includes(prefs.source) ? prefs.source : "git";
     this.saved = new Map();
     this.width = 368; this.measuredWidth = null; this.query = ""; this.hits = null; this.searchSeq = 0; this.shown = [];
@@ -103,6 +130,11 @@ export default class Files extends View {
         // file does (its tab in roundup-preview) and what a double-click does (the floating window).
         // Every shown panel gets them: a script shows one panel, already on the right folder.
         else if (c.startsWith("tab:") || c.startsWith("float:")) this.scriptOpen(c, cx);
+        // The diff pane and lazygit, for keys and scripts: `diff` and `diff-tab` for the whole
+        // repo, `diff:<rel>` and `diff-tab:<rel>` on a file below the shown folder.
+        else if (c === "diff" || c === "diff-tab") this.showDiff(null, c === "diff" ? "right" : "tab", cx);
+        else if (c.startsWith("diff:") || c.startsWith("diff-tab:")) this.scriptDiff(c, cx);
+        else if (c === "lazygit") this.openGit(cx);
         cx.notify();
       }
     });
@@ -118,14 +150,35 @@ export default class Files extends View {
     else this.openFloat(rel);
   }
 
+  scriptDiff(c, cx) {
+    const tab = c.startsWith("diff-tab:"), rel = scriptRel(c.slice(tab ? 9 : 5));
+    if (!this.root || rel === null) return;
+    this.cursor = rel;
+    this.showDiff(rel, tab ? "tab" : "right", cx);
+  }
+
   setView(view, cx) {
-    if (view === this.view || !VIEWS.some(([v]) => v === view)) return;
+    if (view === this.view || !isView(view)) return;
+    this.takeView(view);
+    if (shared(VIEW) !== view) setShared(VIEW, view);
+    if (this.query.trim()) this.search(this.query, cx);
+    cx.notify();
+  }
+
+  takeView(view) {
     this.view = view;
     this.savePrefs();
     this.hits = null; this.searchSeq++;
-    if (this.query.trim()) this.search(this.query, cx);
     this.scrollTo = this.cursor || null;
-    cx.notify();
+  }
+
+  // The view the tab bar asked for (VIEW), taken over while drawing: no notify here, and a
+  // search typed already runs after the draw.
+  adoptView(cx) {
+    const asked = shared(VIEW);
+    if (asked === this.view || !isView(asked)) return;
+    this.takeView(asked);
+    if (this.query.trim()) cx.spawn(async (cx) => this.search(this.query, cx));
   }
 
   // The index of the other source is read on the next search (ensureIndex compares sources);
@@ -175,8 +228,34 @@ export default class Files extends View {
 
   current(ctx) { return this.ctx === ctx; }
 
+  // Whether the panel stays on its folder although pane p, focused (or the first terminal of a
+  // focused preview's tab), shows another: p runs a diff of Roundup's own that moved to the
+  // repo's top (diff.js's pinned: started directly, its top exactly one of this folder's), on
+  // this panel's machine, in the tab the folder comes from; or p is the pane a diff run is
+  // about to open there (`expect`, a few seconds: a split shows up in the top before its argv).
+  // Once its argv is known, that alone decides. Until then a shell opened by hand at the top
+  // at that moment can't be told from it: for a few seconds the panel stays for it too.
+  // Coming back to such a pane from another tab shows the top: the panel doesn't guess a folder.
+  holds(p) {
+    if (!p?.terminal || !this.root || p.cwd === this.root || !this.inRepo() || p.tab !== this.fromTab || machineOf(p.pane) !== (this.on ?? null)) return false;
+    const argv = terminals().find((t) => t.address === p.terminal)?.argv, tops = this.tops();
+    if (argv != null) return pinned(argv, tops, TOOLS);
+    const e = this.expected;
+    return Boolean(e) && Date.now() < e.until && e.ctx === this.ctx && e.tab === p.tab && !e.before.has(p.pane)
+      && pinned(e.run, tops, TOOLS) && tops.some((t) => bare(t) === bare(p.cwd));
+  }
+
+  // A diff run about to open (diff/flow.js), for holds; null: none any more.
+  expect(x) { this.expected = x ? { ...x, until: Date.now() + SHOW_MS + 1000 } : null; }
+
+  // The panel follows the focused pane's folder, except to the repo's top where a diff run of
+  // Roundup's own went (holds). The tab the folder comes from is kept on every look, also when
+  // the folder stays: the run must be in that tab to hold the panel.
   sync(cx) {
-    const { cwd, on } = location({ spaces, panes, focused }, lastRoot);
+    const at = location({ spaces, panes, focused }, lastRoot, (p) => this.holds(p));
+    if (at.hold) return;
+    this.fromTab = shownPane({ panes, focused }).tab;
+    const { cwd, on } = at;
     if (cwd === this.root && on === this.on) return;
     const file = this.reset(cwd, on);
     this.refresh(cx);
@@ -211,6 +290,7 @@ export default class Files extends View {
         const limited = more.some(Boolean), prev = this.git;
         this.git = git; this.limited = limited; this.error = null;
         if (git.known && (!prev.known || prev.repo !== git.repo || prev.rootIgnored !== git.rootIgnored)) this.regit(cx);
+        if (this.inRepo()) this.askTools(cx);
         this.watch(cx);
       } catch (e) { if (this.current(ctx)) { this.error = message(e); this.git = emptyGit(true); this.entries = new Map(); } }
       finally {
@@ -596,12 +676,106 @@ export default class Files extends View {
     openTab({ panes, run, shared, setShared }, join(this.root, rel), this.on ?? null, timerOf(cx));
   }
 
+  // ── diff pane, lazygit ───────────────────────────────────────────────────────────────
+  inRepo() { const g = this.git; return Boolean(g.known && g.repo && !g.failed && g.top); }
+
+  // The repo's top as git names it, and as the panel reached it (a pane's folder is written so).
+  tops() { return [this.git.top, logicalTop(this.root, this.git.prefix)].filter(Boolean); }
+
+  // Which of the tools this machine has, asked once per machine when a repo first shows there:
+  // the menu and the buttons dim what is missing. Not under `herdr-app check`, which runs for real.
+  askTools(cx) {
+    if (checking()) return;
+    const ask = TOOLS.filter((tool) => unasked(tools, this.on, tool.bin));
+    if (ask.length) cx.spawn(async (cx) => { await Promise.all(ask.map((tool) => probe(exec, tools, this.on, tool.bin))); cx.notify(); });
+  }
+
+  // true, false, or undefined: this machine wasn't asked yet.
+  has(tool) { return installed(tools, this.on, tool.bin); }
+
+  // Whether the machine has the tool, asked again when it was missing (installed meanwhile) or
+  // not known yet: for itself, as the question asked before may never be answered (diff.js).
+  async sure(tool) { return this.has(tool) === true || probe(this.exec, tools, this.on, tool.bin, { again: true }); }
+
+  // How to get `tool` here, for every toast that says it is missing: this computer's system,
+  // another machine's isn't known (registry.js's howTo).
+  how(tool) { return howTo(tool, this.on ? null : hostSystem(window()?.platform, settings()?.wsl)); }
+
+  // The layout's "Diff tool" (Settings > Look, its `diff_tool` option). Herdr before 0.1.19 has
+  // no layout options: Automatic. Read while rendering too, so a new choice shows at once.
+  diffChoice() { return host.layoutOptions?.()?.diff_tool ?? AUTO; }
+
+  // For the buttons and the menu, without asking: the tool a diff would open in, and `none`
+  // when the machine was asked and has not one.
+  diffNow() {
+    const c = choose(this.diffChoice(), (t) => this.has(t));
+    return { ...c, none: !c.tool && withRole("diff").every((t) => this.has(t) === false) };
+  }
+
+  // The tool a diff opens in: the chosen one, or where the machine lacks it (or with
+  // Automatic) the first it has. Says so once when another stands in, and how to get one when
+  // there is none. Roundup installs nothing: that stays with the person.
+  async diffTool() {
+    const first = byId(this.diffChoice());
+    for (const t of [first, ...withRole("diff")]) if (t?.roles.includes("diff") && await this.sure(t)) break;
+    const { tool, want, instead } = choose(this.diffChoice(), (t) => this.has(t));
+    if (!tool) {
+      const t = want ?? withRole("diff")[0];
+      notify({ title: want ? t.missing : NO_DIFF, body: want ? this.how(t) : `${withRole("diff").map((x) => x.name).join(", ")}. ${t.name}: ${this.how(t)}`, level: "warning", timeout: 6000 });
+      return null;
+    }
+    const k = `${this.on ?? ""}\n${instead?.id}`;
+    if (instead && !told.has(k)) { told.add(k); notify({ title: instead.missing, body: `Showing the diff in ${tool.name}. ${this.how(instead)}`, level: "info", timeout: 6000 }); }
+    return tool;
+  }
+
+  // The working tree's changes in the diff tool. place "right": the repo's diff pane of the
+  // shown tab, opened right of the focused pane when there is none. Asked from the panel's keys
+  // (for a file, or `keys`: d in Changed for them all), the panel keeps the keyboard, as it does with the
+  // floating window: ↑ ↓ and Space go on to the next file. place "tab": a tab of its own. With
+  // rel, the file is shown the tool's way (diff/registry.js): the running pane is told (hunk),
+  // a run for that file takes the pane's place (delta), or the pane only opens (lazygit).
+  // Requests go to the panel's worker (diff/flow.js), one after the other: tab and pane are
+  // what is focused now, when asked.
+  showDiff(rel, place, cx, keys = false) {
+    if (!this.inRepo()) { notify({ title: "No diff here", body: noRepo(this.git), level: "info", timeout: 2500 }); return; }
+    const file = rel == null ? null : repoFile(this.git.prefix, rel);
+    const untracked = rel != null && rowStatus(this.git, rel).status === "?";
+    const keep = (Boolean(file) || keys) && place === "right" && this.handle.is_focused();
+    const f = focused();
+    this.flow.put("diff", { ctx: this.ctx, on: this.on ?? null, tops: this.tops(), top: this.git.top, root: this.root, file, untracked, place, keep, tab: f?.tab ?? null, space: f?.space ?? null, pane: f?.pane ?? null }, this.starter(cx));
+  }
+
+  // The git client for the repo: its pane comes to the front, or a tab of its own opens.
+  openGit(cx) {
+    if (!this.inRepo()) { notify({ title: "No repository here", body: noRepo(this.git), level: "info", timeout: 2500 }); return; }
+    const f = focused();
+    this.flow.put("git", { ctx: this.ctx, on: this.on ?? null, tops: this.tops(), top: this.git.top, tool: GIT, tab: f?.tab ?? null, space: f?.space ?? null }, this.starter(cx));
+  }
+
+  // How the worker runs: in a task of the panel, with Herdr as diff/flow.js takes it; every
+  // exec and hc there bounded by a timer of its own.
+  starter(cx) {
+    return (loop) => cx.spawn(async (cx) => {
+      const sleep = (ms) => cx.sleep(ms);
+      try {
+        await loop({ run, panes, terminals, focused, sleep, now: () => Date.now(), after: this.after, exec: this.exec,
+          current: (ctx) => this.current(ctx), tool: () => this.diffTool(), sure: (t) => this.sure(t), how: (t) => this.how(t), toast: notify,
+          reclaim: (ctx) => { if (this.current(ctx)) this.handle.focus(); }, foregroundOf: (t) => this.foregroundOf(t), expect: (x) => this.expect(x) });
+      } finally { cx.notify(); }
+    });
+  }
+
+  // The program in front of a terminal (`hc get`), null without an answer within HC_MS.
+  foregroundOf(t) { return bounded(hc(["get", t, "--json"]).then(foregroundIn), HC_MS, this.after); }
+
   // ── context menu ─────────────────────────────────────────────────────────────────────
   // The context menu's entries for one path, in groups (input.js).
   items(m) { return menuItems(m, window()?.platform === "macos"); }
 
   menuOf(r) {
-    return { from: this.uid, root: this.root, on: this.on, rel: r.rel, abs: join(this.root, r.rel), dir: r.dir, gone: r.gone, local: !this.on };
+    return { from: this.uid, root: this.root, on: this.on, rel: r.rel, abs: join(this.root, r.rel), dir: r.dir, gone: r.gone, local: !this.on,
+      repo: this.inRepo(), changed: Boolean(rowStatus(this.git, r.rel).status), diff: !this.diffNow().none, git: this.has(GIT) !== false };
   }
 
   // A right-click: the menu as a popup of this mod, at the pointer.
@@ -658,9 +832,11 @@ export default class Files extends View {
   // The menu's entries in groups; `at`: the one the keyboard is on (-1: none).
   menuList(t, m, at, prefix, pick) {
     let n = 0;
-    const item = ([id, label]) => {
+    // `off`: why the entry can't run here (a tool is missing): dimmed, and picking it says so.
+    const item = ([id, label, off]) => {
       const on = n++ === at;
       return div().id(`${prefix}-${id}`).h(28).px(10).flex().items_center().rounded(6).cursor_pointer().text_size(12.5)
+        .when(Boolean(off), (el) => el.text_color(t.dim))
         .when(on, (el) => el.bg(t.selected)).when(!on, (el) => el.hover((s) => s.bg(t.hover)))
         .on_click((_e, cx) => pick(id, cx)).child(label);
     };
@@ -674,6 +850,8 @@ export default class Files extends View {
     if (req.action === "preview") { this.cursor = req.rel; this.show(req.rel, cx, true); return; }
     if (req.action === "float") { this.cursor = req.rel; cx.spawn(async () => this.openFloat(req.rel)); return; }
     if (req.action === "tab") { this.cursor = req.rel; cx.spawn(async (cx) => this.openPreview(req.rel, cx)); return; }
+    if (req.action === "diff" || req.action === "diff-tab") { this.cursor = req.rel; this.showDiff(req.rel, req.action === "diff" ? "right" : "tab", cx); return; }
+    if (req.action === "lazygit") { this.openGit(cx); return; }
     cx.spawn(async (cx) => {
       try {
         if (req.action === "open") await openExternal(abs);
@@ -733,14 +911,30 @@ export default class Files extends View {
     else if (k === "/") this.input.focus();
     else if (k === "escape" && isOpen(shared(FLOAT))) this.closeFloat();
     else if (k === "escape" && this.query) this.clearSearch(cx);
+    else if (k === "d" || k === "D") {
+      // Outside a repo Changed says so (showDiff), and All leaves the key alone.
+      const repo = this.inRepo();
+      if (!repo && this.view !== "changed") return;
+      const what = diffKey(cur ?? null, this.view, repo && Boolean(cur && rowStatus(this.git, cur.rel).status), repo ? this.git.files.size : 1, Boolean(e.modifiers?.shift) || k === "D");
+      if (!what) return;
+      // Nothing to show: nothing opens. git is read again, should the change be newer than its last answer.
+      if (what === "none") { notify({ title: "No changes", body: this.view === "changed" ? "git lists no change in this folder." : `${cur.rel} has none.`, level: "info", timeout: 2500 }); this.refresh(cx); }
+      else this.showDiff(what.startsWith("diffAll") ? null : cur.rel, what.endsWith("Tab") ? "tab" : "right", cx, true);
+    }
     else if (!cur) return;
     else if (k === "right") { if (cur.dir && !cur.open) this.toggle(cur, cx); else if (cur.dir) this.move(rows, 1, cx); }
     else if (k === "left") {
       if (cur.dir && cur.open && !this.hits && !(this.view === "changed" && this.query.trim())) this.toggle(cur, cx);
       else { const at = rows.findIndex((r) => r.rel === dirOf(cur.rel)); if (dirOf(cur.rel) && at >= 0) { this.cursor = rows[at].rel; this.scroll.scroll_to_item(at); } }
     }
-    else if (k === "space" && !cur.dir && !cur.gone) { if (this.floats(cur.rel)) this.closeFloat(); else this.openFloat(cur.rel); }
-    else if (k === "enter" || k === "space") this.activate(cur, cx);
+    else if (k === "space") {
+      const what = spaceAction(cur, this.view, Boolean(e.modifiers?.shift), (rel) => this.floats(rel));
+      if (what === "diff" || what === "diffTab") this.showDiff(cur.rel, what === "diff" ? "right" : "tab", cx);
+      else if (what === "closeFloat") this.closeFloat();
+      else if (what === "openFloat") this.openFloat(cur.rel);
+      else this.activate(cur, cx);
+    }
+    else if (k === "enter") this.activate(cur, cx);
     else if (k === "menu" || (k === "f10" && e.modifiers?.shift)) this.openKeyMenu(cur);
     else return;
     cx.stop_propagation(); cx.notify();
@@ -841,8 +1035,25 @@ export default class Files extends View {
       .child(svg(ICON("branch")).size(13));
   }
 
+  // Beside the search, in a repo: the diff pane and the git client. Dimmed (`off`: why) where
+  // the tool is missing.
+  toolButton(t, id, icon, off, tip, run) {
+    return div().id(id).size(28).flex_none().flex().items_center().justify_center().rounded(7).cursor_pointer()
+      .text_color(off ? t.dim : t.muted).hover((s) => s.bg(t.hover).text_color(off ? t.dim : t.foreground))
+      .tooltip(off || tip)
+      .on_click((_e, cx) => { run(cx); cx.notify(); })
+      .child(svg(ICON(icon)).size(15));
+  }
+
+  diffButton(t) {
+    const { tool, none } = this.diffNow();
+    const tip = `Diff pane: the changes${tool?.live ? ", live," : ""} beside the focused pane${tool ? ` (${tool.name})` : ""}`;
+    return this.toolButton(t, "rf-diff", "diff", none && NO_DIFF, tip, (cx) => this.showDiff(null, "right", cx));
+  }
+
   render(cx) {
     if (this.menu) return this.renderMenu();
+    this.adoptView(cx);
     this.sync(cx);
     const req = shared(REQUEST);
     if (req && req.n !== this.seenRequest) {
@@ -875,7 +1086,7 @@ export default class Files extends View {
     const more = footerLines({ limited: this.limited, hits: this.hits, view: this.view, changedCut: this.changedCut, index: this.index });
     return root
       .child(this.summary(t))
-      .child(h_flex().id("rf-search").flex_none().mx(8).mt(8).mb(4).h(28).px(8).gap(6).items_center().rounded(7).bg(t.canvas ?? t.surface)
+      .child(h_flex().flex_none().mx(8).mt(8).mb(4).gap(4).items_center().child(h_flex().id("rf-search").flex_1().min_w(0).h(28).px(8).gap(6).items_center().rounded(7).bg(t.canvas ?? t.surface)
         .border_1().border_color(this.typing ? t.accent : t.border).cursor_text()
         .child(svg(ICON("search")).size(13).flex_none().text_color(t.dim))
         .child(Input.new(this.input).flex_1().h_full().text_size(12).text_color(t.foreground))
@@ -884,6 +1095,9 @@ export default class Files extends View {
         .when(this.view === "all" && this.git.repo && !this.git.rootIgnored && !this.ctx.noDisk, (el) => el.child(this.sourceToggle(t)))
         // Before the list was measured, the keyboard menu hangs below the search field.
         .when(Boolean(this.kmenu) && !pin, (el) => el.relative().child(this.keyMenuPin(t, { top: 28, left: 8 }))))
+        .when(this.inRepo(), (el) => el
+          .child(this.diffButton(t))
+          .child(this.toolButton(t, "rf-git", "commit", this.has(GIT) === false && GIT.missing, `${GIT.name} in a tab`, (cx) => this.openGit(cx)))))
       .child(div().id("rf-list").flex_1().min_h(0).relative().px(4).pb(4)
         // How many presses in a row: a row's click (on_item_click) doesn't say.
         // And whether Cmd (Ctrl off macOS; `platform` is the Windows key there) was held.

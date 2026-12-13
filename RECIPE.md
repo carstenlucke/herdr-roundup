@@ -130,9 +130,11 @@ on macOS, and can be dragged between 44 and 480px). Top to bottom:
   Close pane), then "Ask before closing a pane" with the same three
   choices. A terminal outside a tab has no pane: its menu leaves out
   Rename, Split, Zoom and Close pane.
-- **Side panel** on the right, hidden at first (368px, 280–900px): a stack
-  of `roundup-files` and Herdr's `changes`, picked with the Files and
-  Changes buttons at the right of the tab bar. `roundup-files` is a card
+- **Side panel** on the right, hidden at first (368px, 280–900px):
+  `roundup-files` alone. The Files and Changes buttons at the right of the
+  tab bar show it in its view All and Changed (shared `roundup-files.view`;
+  the button of what shows hides it), kept per space. Herdr's `changes`
+  panel is not in the layout. `roundup-files` is a card
   (radius 10, 1px `border`, `background`), top to bottom:
   - **Header** (42px): "Files" in semibold, a switch **All | Changed** (24px,
     `raised` behind, the chosen one on `background`; Changed carries the
@@ -372,7 +374,8 @@ on macOS, and can be dragged between 44 and 480px). Top to bottom:
   `herdr-app status`. The mod never writes the install itself. Without an
   installed agent a `warning` toast says what to tell one's own.
 - **The files panel follows the focused pane's folder** (for a mod pane, the
-  first terminal of its tab), on its machine. Each folder keeps its open
+  first terminal of its tab), on its machine; not to the repo's top where
+  its own delta pane went (`git -C`). Each folder keeps its open
   folders, selection and preview (the last 50). Files show at once; git
   fills in its marks without moving a row. A local folder refreshes when
   anything under it changes (`watchFolder`), any folder every 10s, slower
@@ -417,20 +420,50 @@ on macOS, and can be dragged between 44 and 480px). Top to bottom:
   preview tab shows, the tree keeps the terminal's folder. **Keys**, once
   the panel has the keyboard: ↑ ↓ select, PgUp PgDn Home End jump, → opens
   or steps into a folder, ← closes it or goes to its parent, Space toggles
-  the floating preview, Enter opens the preview tab (both toggle a folder),
+  the floating preview (in Changed: shows the file's diff, see Diff pane),
+  Enter opens the preview tab (both toggle a folder),
   `/` goes to search, Esc closes the floating preview, leaves the panel's
   own preview or clears the search; in the field ↑ ↓ move the selection
   and Enter acts on it (on a folder: shows it, search cleared).
 - **Right-click** a row (or Menu key, Shift-F10, the `menu` command; ↑ ↓
   Home End pick, Enter runs, Esc or ← closes): Quick look, Open in tab,
   Preview in panel, Open with default app, Reveal in Finder ("Show in
-  folder" elsewhere) / Copy relative path, Copy absolute path / Send @path
+  folder" elsewhere) / in a repo: Show diff, Show diff in tab (a changed
+  file), Open lazygit / Copy relative path, Copy absolute path / Send @path
   to agent. Send types `@path ` into the shown tab's agent (the focused
   pane's, else the tab's focused or first agent), relative to its folder,
   focuses it, and after 600ms puts the clipboard back if it still holds
   the path (text only); with no agent: "No agent in this tab". On another
   machine Open and Reveal are left out; for a deleted file all but the
   copy and send items.
+- **Diff pane** (in a repo): the working tree's changes in a terminal
+  program, chosen as "Diff tool" in the layout's card in Settings > Look
+  (the layout's option `diff_tool`; Herdr before 0.1.19: Automatic).
+  Automatic takes the first one the machine has; a chosen one that is
+  missing is replaced the same way, and a toast says so and how to install
+  it. Roundup installs none. In Changed, Space on a file (a deleted one too)
+  opens the pane right of the focused one, in the panel's folder (also
+  from a preview tab); the panel keeps the keyboard.
+  `d` does so in All too, on a file with a change (one without: a toast);
+  in Changed off a file it shows all changes, if there are any. With a
+  pane already in the tab:
+  - `hunk` (`hunk diff --watch`): follows the working tree, and is told the
+    file (`hunk session navigate`).
+  - `delta` (`git diff HEAD`, before the first commit against the empty
+    tree, an untracked file against nothing; delta is the pager whatever
+    `GIT_PAGER` or `pager.diff` say): one run per file, not live; the new run takes the old pane's
+    place and width. A tab's run is replaced only while it is still in
+    front: what was typed there after `q` stays.
+  - `lazygit`: refreshes by itself; the file is picked there.
+
+  Shift-Space and "Show diff in tab" use a tab instead (one already there
+  comes to the front). Requests run one after the other; one still waiting
+  gives way to a newer one. Beside the search: a button for the pane without a
+  file, and one for `lazygit` in a tab (its pane comes to the front when it
+  runs). `q` closes the pane; a tab keeps Herdr's shell. A tool is one file
+  in `mods/roundup-files/diff/`, whose `registry.js` describes what it must
+  answer. Commands: `roundup-files.diff`, `diff-tab`, `diff:<path>`,
+  `diff-tab:<path>`, `lazygit`.
 - **Floating preview:** the preview tab's view in a window over the layout,
   60% × 75% of the window, centered the first time, then where it was
   dropped. Its header drags it. Beside ⋯: Open in tab (then the window
@@ -472,8 +505,7 @@ on macOS, and can be dragged between 44 and 480px). Top to bottom:
       "background", lone: true, border 1 "border", focus 1 "accent",
       header { mod "roundup-pane", height 30, top, reveal "always" } }`
     - `panel` column (hidden, px 368, min 280, max 900) → `panel-body`
-      stack (active `files`): `files` block with `roundup-files`, shipped
-      `changes`
+      stack (active `files`): `files` block with `roundup-files`
   - `status` block (px 28): shipped `workspace-status`
 
 Only `brand`, `sidebar-footer`, `spaces`, `tabs`, `files` and the pane
@@ -721,7 +753,7 @@ written by `scripts/build-icons.mjs` (`docs/adr/0002-file-icon-set.md`);
 Herdr's `chevron-right`, `chevron-down`, `chevron-left`, `branch`,
 `search`.
 
-**Shipped mods used:** `changes`, `workspace-status`, plus
+**Shipped mods used:** `workspace-status`, plus
 `picker`, `menu` and `machine-add` as overlays.
 
 **Keys:** the `layout:Herdr-Roundup` section binds `cmd-w` to
@@ -847,6 +879,8 @@ of global `tab.close` and `pane.close`.
   render; past the search limits a folder is searched in part.
 - **No search from the disk on Windows yet** (issue #10): `Get-ChildItem
   -Recurse` walks into the pruned folders before dropping them.
+- **Windows without WSL: a tab's diff run isn't recognized** (on purpose,
+  2026-12-13): it runs behind PowerShell, so delta opens a tab per diff.
 - **A slow window answer drops the key:** a floating preview that doesn't
   answer a probe within 1500ms loses `roundup-preview.float`; the next
   Space or double-click replaces it.
@@ -914,8 +948,8 @@ of global `tab.close` and `pane.close`.
   In the question, Enter right away cancels; Tab, then Enter closes.
 - In a light and a dark theme, every avatar letter and badge count can be
   read.
-- The Files button shows `roundup-files`; Changes still shows Herdr's diff
-  panel.
+- The Files button shows `roundup-files` in All, Changes in Changed; the
+  panel's own switch moves the highlight between the two buttons.
 - In a repo with a modified, a new, a staged, a deleted and an ignored
   file, the branch row shows the branch and `↑n ↓n` as `git status -sb`
   does; the files show `M`, `?`, `A` and their `+N −N`, the ignored one is

@@ -214,6 +214,9 @@ for (const mod of ["roundup-tabs", "roundup-pane"]) {
     assert.equal(paneName(pane("p2", "x", { terminal: "t2", program: program("shell"), title: "~/src" })), "zsh");
     assert.equal(paneName(pane("p2", "x", { terminal: "t2", program: program("nvim", { name: "Neovim" }), title: "main.js" })), "main.js");
     assert.equal(paneName(pane("p2", "x", { terminal: "t2", program: program("nvim", { name: "Neovim" }), title: "" })), "Neovim");
+    assert.equal(paneName(pane("p2", "x", { terminal: "t2", program: program("program", { name: "hunk" }), title: "t2" })), "hunk", "a title that is only the terminal's address");
+    assert.equal(paneName(pane("p2", "x", { terminal: "vps/t2", program: program("program", { name: "hunk" }), title: "t2" })), "hunk", "on another machine");
+    assert.equal(paneName(pane("p2", "x", { terminal: "t2", program: program("program", { name: "hunk" }), title: "t22" })), "t22");
     assert.equal(paneName(pane("p2", "x", { terminal: "t2", program: undefined, title: "" })), "shell");
   });
 }

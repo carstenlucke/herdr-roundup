@@ -3,16 +3,29 @@
 // asks for. Pure, so tests/input.test.mjs runs it in node: the platform (`mac`) and the
 // list's measured height come in as parameters.
 
+import { withRole } from "./diff/registry.js";
+
+// Why a diff entry can't run: the machine was asked and has none of the diff tools.
+export const NO_DIFF = "No diff tool is available here";
+const GIT = withRole("git")[0];
+
 export const ROW = 26;
 
-// The context menu's entries for one path, in groups. `local`: on this computer.
+// The context menu's entries for one path, in groups: [id, label], and as a third part why the
+// entry can't run here (it shows dimmed, and says so when picked). `local`: on this computer.
+// `changed`: git has a change for the file, a deleted one too. `repo`: the folder is in a git
+// repo. `diff`, `git`: false when the machine was asked and has no diff tool, no git client.
 export function menuItems(m, mac) {
+  const noDiff = m.diff === false ? NO_DIFF : undefined, noGit = m.git === false ? GIT.missing : undefined;
   return [
     [!m.dir && !m.gone && ["float", "Quick look"],
       !m.dir && !m.gone && ["tab", "Open in tab"],
       !m.dir && !m.gone && ["preview", "Preview in panel"],
       m.local && !m.dir && !m.gone && ["open", "Open with default app"],
       m.local && !m.gone && ["reveal", mac ? "Reveal in Finder" : "Show in folder"]],
+    [m.repo && m.changed && !m.dir && ["diff", "Show diff", noDiff],
+      m.repo && m.changed && !m.dir && ["diff-tab", "Show diff in tab", noDiff],
+      m.repo && ["lazygit", `Open ${GIT.name}`, noGit]],
     [["copy-rel", "Copy relative path"], ["copy-abs", "Copy absolute path"]],
     [["send", "Send @path to agent"]],
   ].map((g) => g.filter(Boolean)).filter((g) => g.length);
@@ -67,6 +80,29 @@ export function clickAction(r, n, tab, floats) {
   if (n === 2 && tab) return floats(r.rel) ? ["closeFloat", "openPreview"] : ["openPreview"];
   if (n === 2) return floats(r.rel) ? [] : ["openFloat"];
   return [];
+}
+
+// What Space does on row r, `shift` held or not: a folder opens or closes; in Changed a file's
+// diff shows in the diff pane ("diff"; with Shift in a tab, "diffTab"), a deleted file's too;
+// elsewhere a file's floating window opens or closes, and a deleted file only says it is gone.
+export function spaceAction(r, view, shift, floats) {
+  if (r.dir) return "activate";
+  if (view === "changed") return shift ? "diffTab" : "diff";
+  if (r.gone) return "activate";
+  return floats(r.rel) ? "closeFloat" : "openFloat";
+}
+
+// What d does on row r (null: none selected), in a repo. On a file git has a change for
+// (`changed`; a deleted one too), in both views: its diff in the diff pane, as Space in Changed
+// ("diff"; with Shift in a tab, "diffTab"). Else in Changed, on a folder or no row: the pane
+// with all of the repo's changes, as the button beside the search ("diffAll", "diffAllTab"),
+// only when git lists one (`changes`: how many paths). Without a change to show "none", which
+// opens nothing and says so: Changed without any, a file in All without one. A folder or no
+// row in All: the key isn't the panel's (null).
+export function diffKey(r, view, changed, changes, shift) {
+  if (r && !r.dir && changed) return shift ? "diffTab" : "diff";
+  if (view === "changed") return !changes ? "none" : shift ? "diffAllTab" : "diffAll";
+  return r && !r.dir ? "none" : null;
 }
 
 // The path a script command (`tab:<rel>`, `float:<rel>`) names, or null: one relative to the

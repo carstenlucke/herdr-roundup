@@ -15,7 +15,7 @@ The layout is called `Herdr-Roundup`: Herdr's Settings show a layout by its file
 | Path | What |
 | --- | --- |
 | `layouts/Herdr-Roundup.json` | The window: its tree of rows, columns, stacks and blocks, and its look |
-| `mods/roundup-*/` | The layout's own mods. Until a mod is cloned here, the layout uses Herdr's shipped ones (`changes`, `workspace-status`). The side panel's file list is `roundup-files`, in place of Herdr's `files`; a double-click on a file shows it in `roundup-preview`'s floating window, a Cmd-double-click in a tab of its own (Markdown, PDF, images, CSV/TSV, JSON, code) |
+| `mods/roundup-*/` | The layout's own mods. Until a mod is cloned here, the layout uses Herdr's shipped one (`workspace-status`). The side panel's file list is `roundup-files`, in place of Herdr's `files`; a double-click on a file shows it in `roundup-preview`'s floating window, a Cmd-double-click in a tab of its own (Markdown, PDF, images, CSV/TSV, JSON, code); in its Changed view, Space shows a file's diff in a pane of [`hunk`](https://hunk.dev) that follows the working tree, and `lazygit` opens in a tab (both optional: without them the entries are dimmed) |
 | `themes/` | Themes. One named `Herdr-Roundup.json` is the layout's own: Settings offers it only there |
 | `keys.json` | The `layout:Herdr-Roundup` section: keys that apply only while this layout shows |
 | `assets/` | Files for this README, such as the logo |
@@ -26,6 +26,7 @@ The layout is called `Herdr-Roundup`: Herdr's Settings show a layout by its file
 | `site/` | The project's web page (GitHub Pages): `index.html`, `style.css` and its pictures in `site/img/` |
 | `scripts/preview.py` | Draws the layout's preview picture for Settings, with `poster` README's `preview.png`, and with a scene name the site's pictures |
 | `scripts/site.sh` | Redraws `site/img/` (needs `python3`, `rsvg-convert`, `cwebp` and Herdr App installed) |
+| `scripts/preview-diff.sh` | Takes hunk's and lazygit's screens again for the pictures' diff pane (`scripts/preview-*.ansi`; needs `git`, `tmux`, `hunk`, `lazygit`) |
 | `.github/workflows/pages.yml` | Publishes `site/` to GitHub Pages, only when run by hand |
 | `scripts/build-icons.mjs` | Regenerates `roundup-files`' icons from a pinned release of Symbols (needs `curl`, `unzip`, Node) |
 | `THIRD_PARTY_NOTICES.md` | Other people's work in this repo (icons, adapted code) and their licences |
@@ -46,6 +47,12 @@ herdr-app do layout.switch '{"name":"Herdr-Roundup"}'
 ```
 
 `sync.sh` copies the layout, the `roundup-*` mods and the themes (copies, not symlinks: Herdr App doesn't load a mod's own SVGs through a symlink), and replaces only the `layout:Herdr-Roundup` section of your `keys.json`. Sizes, hidden columns and theme picks you change by clicking stay in `layouts/.state/`.
+
+## Where it runs
+
+- **macOS:** where Roundup is built and tested; CI runs on macOS.
+- **Linux, and Windows with WSL:** the same ways as on macOS (Herdr starts programs there through the same kind of shell), but not checked live there yet.
+- **Windows without WSL:** runs, with limits, and new features come without a promise for it. Known limits: no search from the disk (#10); no agent integrations (#53); with delta, every diff shown in a tab opens another tab, as Roundup doesn't recognize runs Herdr starts through PowerShell (it never reuses, replaces or ends them); hunk doesn't run on Windows ARM64 (its bundled Bun).
 
 ## Agent integrations
 
