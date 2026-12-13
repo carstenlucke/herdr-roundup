@@ -35,18 +35,22 @@ test("delta's run before the first commit: against the empty tree, a file and al
   }
 });
 
+// Windows allows no "*" in a file's name: there the name with * is left out, the rest runs.
+const STAR = process.platform !== "win32";
+
 test("delta's run against HEAD: staged and unstaged together, a name with * or named HEAD as written", () => {
-  const dir = repo({ "kept.txt": "k\n", "a*.txt": "1\n", "ab.txt": "1\n", "HEAD": "h\n" });
+  const star = (files) => (STAR ? files : Object.fromEntries(Object.entries(files).filter(([k]) => !k.includes("*"))));
+  const dir = repo(star({ "kept.txt": "k\n", "a*.txt": "1\n", "ab.txt": "1\n", "HEAD": "h\n" }));
   write(dir, { "new.txt": "n\n" });
   git(dir, "add", "new.txt");
-  write(dir, { "new.txt": "n\nmore\n", "a*.txt": "2\n", "ab.txt": "2\n", "HEAD": "h2\n" });
+  write(dir, star({ "new.txt": "n\nmore\n", "a*.txt": "2\n", "ab.txt": "2\n", "HEAD": "h2\n" }));
   const am = show(dir, "new.txt");
   assert.equal(am.code, 0, am.err);
   assert.match(am.out, /^\+n$/m, "AM: what was staged");
   assert.match(am.out, /^\+more$/m, "AM: and what changed after");
-  assert.deepEqual(named(show(dir, "a*.txt").out), ["a*.txt"], "* is no pattern");
+  if (STAR) assert.deepEqual(named(show(dir, "a*.txt").out), ["a*.txt"], "* is no pattern");
   assert.deepEqual(named(show(dir, "HEAD").out), ["HEAD"], "a file named HEAD is no revision");
-  assert.deepEqual(named(show(dir).out), ["HEAD", "a*.txt", "ab.txt", "new.txt"]);
+  assert.deepEqual(named(show(dir).out), STAR ? ["HEAD", "a*.txt", "ab.txt", "new.txt"] : ["HEAD", "ab.txt", "new.txt"]);
 });
 
 test("delta's run on a name with a leading -: the file, not an option or stdin", () => {
