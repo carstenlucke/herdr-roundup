@@ -140,8 +140,3 @@ export function gitPlan({ tool, panes, argv, tab, on, tops, top }) {
   const shown = here ?? other;
   return shown ? { reuse: shown.pane, focus: true } : { open: ["terminal.open", { argv: tool.argv({ top }), folder: top, place: "tab" }] };
 }
-
-// The pane a replacing run got: the tool's in that tab which wasn't there before.
-export function newPane(panes, argv, { tool, tab, before }) {
-  return panes.find((p) => p.tab === tab && !before.has(p.pane) && shows(p, argv.get(p.terminal), tool))?.pane ?? null;
-}

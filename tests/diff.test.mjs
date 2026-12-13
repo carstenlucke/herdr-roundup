@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  TOOLS, AUTO, byId, withRole, choose, FRESH_WAIT, SHOWN_WAIT, PROBE_TRUST, installed, probe, unasked, repoFile, machineOf, shows, argvs, inRepo, logicalTop, toolPanes, diffPlan, gitPlan, newPane,
+  TOOLS, AUTO, byId, withRole, choose, FRESH_WAIT, SHOWN_WAIT, PROBE_TRUST, installed, probe, unasked, repoFile, machineOf, shows, argvs, inRepo, logicalTop, toolPanes, diffPlan, gitPlan,
   sessionIds, navigateArgs, steer, sessionsNow, program, launched, unwrap, foreground, replaceable, foregroundIn, bounded,
 } from "../mods/roundup-files/diff.js";
 
@@ -265,13 +265,6 @@ test("diffPlan skip: a pane that may not be replaced is planned as if it weren't
   assert.deepEqual(diffPlan({ ...base, panes: [agent, old], skip: new Set(["p2"]) }).open[1].pane, "p1");
 });
 
-test("newPane: the tool's pane in that tab which wasn't there before", () => {
-  const argv = new Map([["t-p2", deltaArgv("a.ts")], ["t-p4", deltaArgv("b.ts")], ["t-p5", deltaArgv("b.ts")]]);
-  const panes = [pane("p1", "a", TOP, "claude"), pane("p2", "a", TOP, "git"), pane("p4", "a", TOP, "git"), pane("p5", "b", TOP, "git")];
-  assert.equal(newPane(panes, argv, { tool: DELTA, tab: "a", before: new Set(["p1", "p2"]) }), "p4");
-  assert.equal(newPane(panes, argv, { tool: DELTA, tab: "a", before: new Set(["p1", "p2", "p4"]) }), null);
-});
-
 test("gitPlan: lazygit's pane comes to the front wherever it is; else a tab", () => {
   const base = { tool: LAZYGIT, argv: NONE, tab: "a", on: null, tops: [TOP], top: TOP };
   assert.deepEqual(gitPlan({ ...base, panes: [pane("p3", "b", TOP, "lazygit")] }), { reuse: "p3", focus: true });
@@ -331,6 +324,21 @@ test("steer: a file the watching session takes in a moment later is shown, one i
   const c2 = clock();
   assert.equal(await steer({ exec: hunk(() => [["a", TOP]], () => false).exec, ...c2, on: null, tops: [TOP], file: "x.ts", wait: SHOWN_WAIT }), "missing");
   assert.ok(c2.now() >= SHOWN_WAIT && c2.now() < SHOWN_WAIT + 1000);
+});
+
+test("steer: a request overtaken stops before it tells; without a file it waits for a session only", async () => {
+  const c = clock();
+  const h = hunk(() => [["a", TOP]], () => true);
+  assert.equal(await steer({ exec: h.exec, ...c, on: null, tops: [TOP], file: "a.ts", stop: () => true }), "stopped");
+  assert.deepEqual(h.calls, [], "nothing asked");
+  let n = 0;
+  const late = hunk(() => [["a", TOP]], () => true);
+  assert.equal(await steer({ exec: async (...x) => { n++; return late.exec(...x); }, ...c, on: null, tops: [TOP], file: "a.ts", stop: () => n >= 1 }), "stopped", "overtaken while it listed: not told");
+  assert.ok(!late.calls.some((x) => x.startsWith("session navigate")));
+  const c2 = clock();
+  const fresh = hunk(() => (c2.now() < 900 ? [["old", TOP]] : [["old", TOP], ["new", TOP]]), () => true);
+  assert.equal(await steer({ exec: fresh.exec, ...c2, on: null, tops: [TOP], file: null, before: new Set(["old"]), wait: FRESH_WAIT }), "shown");
+  assert.ok(c2.now() >= 900 && !fresh.calls.some((x) => x.startsWith("session navigate")), "waited for the new session, told nothing");
 });
 
 test("sessionsNow: the repo's ids, empty when hunk fails", async () => {

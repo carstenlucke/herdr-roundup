@@ -1,0 +1,208 @@
+// node --test 'tests/*.test.mjs' (Node 22.15 or later).
+// roundup-files' diff worker (diff/flow.js) against a stand-in for Herdr with a clock of its own:
+// panes that show up late or never, runs that end late, hunk sessions that register late, an exec
+// that never answers, and requests that come while another one runs.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { byId, program, unwrap } from "../mods/roundup-files/diff.js";
+import { worker, boundedExec, sameRun, opened, SHOW_MS } from "../mods/roundup-files/diff/flow.js";
+
+const TOP = "/code/atlas";
+const HUNK = byId("hunk"), DELTA = byId("delta"), LAZYGIT = byId("lazygit");
+const inShell = (argv) => ["/bin/zsh", "-lic", '"$@"; exec "$0" -li', "/bin/zsh", ...argv];
+const deltaArgv = (file) => DELTA.argv({ top: TOP, file, untracked: false });
+
+// Herdr as the worker sees it. `show`: how long a new pane takes to show (null: never), `end`: how
+// long an ended run's pane takes to go, `register`: how long a new hunk pane's session takes, `old`:
+// hunk sessions there from the start, `hang`: exec never answers, `lists(file)`: whether hunk
+// lists the file.
+function herdr({ show = 300, end = 200, register = 500, old = [], hang = false, lists = () => true } = {}) {
+  let t = 0, n = 0;
+  const timers = [];
+  const w = { panes: [{ pane: "p0", tab: "a", terminal: "t0", cwd: TOP, program: { key: "claude", name: "Claude", shell: false } }], argv: new Map([["t0", ["claude"]]]),
+    born: new Map(), runs: [], toasts: [], navigated: [], tab: "a", focus: "p0", reclaimed: 0, hang };
+  const at = (ms, fn) => { const e = { at: t + ms, fn, cancel() { const i = timers.indexOf(e); if (i >= 0) timers.splice(i, 1); } }; timers.push(e); return e; };
+  const fire = () => { for (;;) { timers.sort((a, b) => a.at - b.at); if (!timers.length || timers[0].at > t) return; timers.shift().fn(); } };
+  const kind = (argv) => { const p = program(argv); return p === "git" ? { key: "git", name: "Git", shell: false } : p === "lazygit" ? { key: "lazygit", name: "Git Changes", shell: false } : { key: "program", name: p, shell: false }; };
+  const add = (tab, argv) => { const id = `p${++n}`, term = `t${n}`; w.panes.push({ pane: id, tab, terminal: term, cwd: TOP, program: kind(argv) }); w.argv.set(term, argv); w.born.set(term, t); w.focus = id; return id; };
+  const run = (cmd, a) => {
+    w.runs.push(cmd);
+    if (cmd === "terminal.kill") (w.killed ??= []).push(a.terminal);
+    if (cmd === "pane.split" && show != null) { const tab = w.panes.find((p) => p.pane === a.pane)?.tab; at(show, () => add(tab, a.argv)); }
+    if (cmd === "terminal.open" && show != null) at(show, () => { if (a.place === "tab") { w.tab = `tab${++n}`; add(w.tab, inShell(a.argv)); } else add(w.tab, a.argv); });
+    if (cmd === "terminal.kill") at(end, () => { w.panes = w.panes.filter((p) => p.terminal !== a.terminal); w.argv.delete(a.terminal); });
+    if (cmd === "pane.focus") w.focus = a.pane;
+  };
+  // hunk: one session per hunk pane once it is `register` old, plus the old ones.
+  const sessions = () => [...old.map((id) => ({ sessionId: id, repoRoot: TOP })),
+    ...w.panes.filter((p) => program(w.argv.get(p.terminal)) === "hunk" && t - w.born.get(p.terminal) >= register).map((p) => ({ sessionId: `s-${p.terminal}`, repoRoot: TOP }))];
+  const exec = (cmd, args) => {
+    if (w.hang) return new Promise(() => {});
+    if (args[1] === "list") return Promise.resolve({ code: 0, stdout: JSON.stringify({ sessions: sessions() }) });
+    if (args[1] === "navigate") { const ok = lists(args[4]); if (ok) w.navigated.push([args[2], args[4], t]); return Promise.resolve({ code: ok ? 0 : 1, stdout: "" }); }
+    return Promise.resolve({ code: 0, stdout: "" });
+  };
+  const after = (ms, fn) => at(ms, fn);
+  const env = { run, panes: () => w.panes.map((p) => ({ ...p })), terminals: () => [...w.argv].map(([address, argv]) => ({ address, argv })), focused: () => ({ tab: w.tab, pane: w.focus }),
+    sleep: (ms) => new Promise((resolve) => at(ms, resolve)), now: () => t, after, exec: boundedExec(exec, after),
+    current: () => true, tool: async () => w.tool, sure: async () => true, toast: (x) => w.toasts.push(x), reclaim: () => w.reclaimed++,
+    foregroundOf: async (term) => (w.argv.has(term) ? unwrap(w.argv.get(term)) : null) };
+  const flow = worker();
+  const start = (loop) => { w.done = loop(env); };
+  return {
+    w, env, now: () => t,
+    put: (kind, job) => flow.put(kind, { ctx: 1, on: null, tops: [TOP], top: TOP, file: null, untracked: false, place: "right", keep: false, tab: w.tab, pane: w.focus, tool: LAZYGIT, ...job }, start),
+    // Runs the clock until the worker is idle (and `then` has run at its time), 10 ms a step.
+    async drive(limit = 30000, then = []) {
+      const stop = t + limit;
+      while (t < stop) {
+        await new Promise((r) => setImmediate(r));
+        while (then.length && then[0][0] <= t) then.shift()[1]();
+        if (!flow.busy && !then.length) return t;
+        t += 10; fire();
+      }
+      throw new Error(`still busy after ${limit} ms`);
+    },
+    tools: (tool) => { w.tool = tool; },
+  };
+}
+
+test("sameRun and opened: the run asked for, new, the tool's, in its tab or a new one", () => {
+  const run = ["hunk", "diff", "--watch"];
+  assert.equal(sameRun(["/opt/homebrew/bin/hunk", "diff", "--watch"], run), true);
+  assert.equal(sameRun(inShell(run), run), true);
+  assert.equal(sameRun(["hunk", "diff"], run), false);
+  assert.equal(sameRun(deltaArgv("a.ts"), deltaArgv("b.ts")), false, "delta's run for another file");
+  const p = (pane, tab, term) => ({ pane, tab, terminal: term, cwd: TOP, program: { key: "program", name: "hunk", shell: false } });
+  const argv = new Map([["t1", run], ["t2", run], ["t3", inShell(run)]]);
+  const base = { tool: HUNK, run, on: null, tops: [TOP], before: new Set(["p1"]), tabs: new Set(["a"]) };
+  assert.equal(opened([p("p1", "a", "t1"), p("p2", "a", "t2")], argv, { ...base, tab: "a" })?.pane, "p2");
+  assert.equal(opened([p("p1", "a", "t1")], argv, { ...base, tab: "a" }), null, "the pane there before");
+  assert.equal(opened([p("p3", "b", "t3")], argv, { ...base, tab: null })?.pane, "p3", "a new tab");
+  assert.equal(opened([p("p3", "a", "t3")], argv, { ...base, tab: null }), null, "not in a new tab");
+  assert.equal(opened([{ ...p("p2", "a", "t2"), cwd: "/elsewhere" }], argv, { ...base, tab: "a" }), null, "outside the repo: toolPanes wouldn't find it");
+});
+
+test("flow: a replacing run that shows up late is still swapped in, and the old one ended once", async () => {
+  const h = herdr({ show: 2500 });
+  h.tools(DELTA);
+  h.w.panes.push({ pane: "pd", tab: "a", terminal: "td", cwd: TOP, program: { key: "git", name: "Git", shell: false } });
+  h.w.argv.set("td", deltaArgv("a.ts"));
+  h.put("diff", { file: "b.ts" });
+  await h.drive();
+  assert.deepEqual(h.w.runs.filter((r) => r !== "pane.focus"), ["pane.split", "pane.swap", "terminal.kill"], "before, 1 s and the old one was ended with nothing in its place");
+  assert.equal(h.w.panes.some((p) => p.terminal === "td"), false);
+  assert.equal(h.w.panes.filter((p) => p.program.key === "git").length, 1);
+});
+
+test("flow: no new pane within its time: nothing swapped, nothing ended, a toast", async () => {
+  const h = herdr({ show: null });
+  h.tools(DELTA);
+  h.w.panes.push({ pane: "pd", tab: "a", terminal: "td", cwd: TOP, program: { key: "git", name: "Git", shell: false } });
+  h.w.argv.set("td", deltaArgv("a.ts"));
+  h.put("diff", { file: "b.ts" });
+  const took = await h.drive();
+  assert.deepEqual(h.w.runs, ["pane.split"], "the split failed: the old pane stays");
+  assert.ok(took >= SHOW_MS && took < SHOW_MS + 1000, `${took} ms`);
+  assert.match(h.w.toasts[0].title, /didn't show up/);
+});
+
+test("flow: an old run that goes late is waited for, and the next request doesn't end it again", async () => {
+  for (const end of [3000, 7000]) {
+    const h = herdr({ end });
+    h.tools(DELTA);
+    h.w.panes.push({ pane: "pd", tab: "a", terminal: "td", cwd: TOP, program: { key: "git", name: "Git", shell: false } });
+    h.w.argv.set("td", deltaArgv("a.ts"));
+    h.put("diff", { file: "b.ts" });
+    // B comes once A ended td: it waits for A, which waits for td to go (at most GONE_MS).
+    await h.drive(30000, [[400, () => h.put("diff", { file: "c.ts" })]]);
+    await h.drive(10000, [[h.now() + 8000, () => {}]]);
+    assert.equal(h.w.killed.filter((x) => x === "td").length, 1, `${end} ms: td ended once, not again by B`);
+    assert.equal(h.w.killed.length, 2, `${end} ms: then b.ts's run, replaced by c.ts's`);
+    const left = h.w.panes.filter((p) => p.program.key === "git");
+    assert.equal(left.length, 1, `${end} ms: one delta pane left`);
+    assert.ok(sameRun(h.w.argv.get(left[0].terminal), deltaArgv("c.ts")), "the last file shows");
+  }
+});
+
+test("flow: A then B at once with hunk: one pane, and B is the file shown last", async () => {
+  const h = herdr({ register: 800 });
+  h.tools(HUNK);
+  h.put("diff", { file: "a.ts" });
+  h.put("diff", { file: "b.ts" });
+  await h.drive();
+  assert.equal(h.w.runs.filter((r) => r === "pane.split").length, 1, "before, two hunk panes");
+  assert.equal(h.w.navigated.at(-1)?.[1], "b.ts");
+  assert.ok(!h.w.navigated.some(([, f]) => f === "a.ts"), "A was overtaken before it was told");
+});
+
+test("flow: B while A waits for hunk's new session: B is shown once it registered, not after A's whole wait", async () => {
+  const h = herdr({ register: 3000, old: ["old"], lists: (f) => f !== "a.ts" });
+  h.tools(HUNK);
+  h.put("diff", { file: "a.ts" });
+  await h.drive(30000, [[500, () => h.put("diff", { file: "b.ts" })]]);
+  const b = h.w.navigated.find(([id, f]) => f === "b.ts" && id.startsWith("s-"));
+  assert.ok(b, "B told to the new session");
+  assert.ok(b[2] >= 3000 && b[2] < 4500, `B at ${b[2]} ms (A alone would hold it to 6 s)`);
+  assert.equal(h.w.toasts.length, 0, "A is overtaken: no toast that hunk doesn't list a.ts");
+});
+
+test("flow: all changes, then a file at once: one hunk pane, told the file", async () => {
+  const h = herdr();
+  h.tools(HUNK);
+  h.put("diff", { file: null });
+  h.put("diff", { file: "a.ts" });
+  await h.drive();
+  assert.equal(h.w.runs.filter((r) => r === "pane.split").length, 1);
+  assert.equal(h.w.navigated.at(-1)?.[1], "a.ts");
+});
+
+test("flow: an exec that never answers ends its request in time, and the next one runs", async () => {
+  const h = herdr({ hang: true });
+  h.tools(HUNK);
+  h.w.panes.push({ pane: "ph", tab: "a", terminal: "th", cwd: TOP, program: { key: "program", name: "hunk", shell: false } });
+  h.w.argv.set("th", ["hunk", "diff", "--watch"]);
+  h.put("diff", { file: "a.ts" });
+  const took = await h.drive();
+  assert.ok(took < 10000, `${took} ms`);
+  h.w.hang = false;
+  h.w.born.set("th", -10000);
+  h.put("diff", { file: "b.ts" });
+  await h.drive();
+  assert.equal(h.w.navigated.at(-1)?.[1], "b.ts");
+});
+
+test("flow: a request that throws doesn't hold the next", async () => {
+  const h = herdr();
+  let n = 0;
+  h.env.tool = async () => { if (n++ === 0) throw new Error("boom"); return HUNK; };
+  h.put("diff", { file: "a.ts" });
+  await h.drive();
+  h.put("diff", { file: "b.ts" });
+  await h.drive();
+  assert.match(h.w.toasts[0].body, /boom/);
+  assert.equal(h.w.navigated.at(-1)?.[1], "b.ts");
+});
+
+test("flow: lazygit asked twice at once opens one tab; Shift-Space twice opens one tab", async () => {
+  const h = herdr({ show: 700 });
+  h.put("git", {});
+  h.put("git", {});
+  await h.drive();
+  assert.equal(h.w.runs.filter((r) => r === "terminal.open").length, 1);
+  const d = herdr({ show: 700 });
+  d.tools(HUNK);
+  d.put("diff", { file: "a.ts", place: "tab" });
+  d.put("diff", { file: "b.ts", place: "tab" });
+  await d.drive();
+  assert.equal(d.w.runs.filter((r) => r === "terminal.open").length, 1, "the second plans from the tab it was asked in");
+  assert.equal(d.w.navigated.at(-1)?.[1], "b.ts");
+});
+
+test("flow: asked from the panel's keys, the panel takes the keyboard back once the new pane took it", async () => {
+  const h = herdr();
+  h.tools(HUNK);
+  h.put("diff", { file: "a.ts", keep: true });
+  await h.drive();
+  assert.equal(h.w.reclaimed, 1);
+});

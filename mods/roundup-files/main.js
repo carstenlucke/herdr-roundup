@@ -28,7 +28,8 @@ import { diskRows, hitRows, changedRows, rowStatus } from "./rows.js";
 import { match, cursorAfter, outdated, classify, applyRecheck, STALE_AGE } from "./search.js";
 import { location } from "./location.js";
 import { ROW, NO_DIFF, menuItems, menuHeight, keyMenuAt, menuKey, moveIndex, clickAction, spaceAction, diffKey, scriptRel } from "./input.js";
-import { TOOLS, AUTO, byId, withRole, choose, installed, probe, unasked, repoFile, logicalTop, argvs, diffPlan, gitPlan, newPane, replaceable, foregroundIn, bounded, FRESH_WAIT, SHOWN_WAIT } from "./diff.js";
+import { TOOLS, AUTO, byId, withRole, choose, installed, probe, unasked, repoFile, logicalTop, foregroundIn, bounded } from "./diff.js";
+import { worker, boundedExec } from "./diff/flow.js";
 import { listNote, footerLines, linkTip, statusColor, changeColors, gitReason, noRepo, GIT_FAILED } from "./panel-text.js";
 // A copy of roundup-preview's: how it opens and which pane already shows a file. sync.sh
 // checks that the two copies match.
@@ -40,8 +41,6 @@ const ICON = (name) => `mods/${NAME}/${name}.svg`;
 const SAVED = 50;
 // How long ↑ ↓ rest on a row before the floating window follows to it.
 const FOLLOW_MS = 150;
-// How long after the opened diff pane took the keyboard the panel takes it back (paneTook).
-const KEEP_MS = 250;
 // How long `hc get` may take before a pane counts as not proven to run its tool (replaceable).
 const HC_MS = 3000;
 const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", cjs: "js", toml: "yaml", yml: "yaml", jsonc: "json", svelte: "html", vue: "html", htm: "html", sh: "bash", zsh: "bash" };
@@ -73,6 +72,9 @@ export default class Files extends View {
     if (this.menu) return;
     this.handle = cx.focus_handle();
     this.after = (ms, f) => cx.timer.after(ms, f);
+    // exec in the diff's path, bounded (diff/flow.js), and the worker for the diff and lazygit.
+    this.exec = boundedExec(exec, this.after);
+    this.flow = worker();
     this.scroll = VirtualListScrollHandle.new();
     let prefs = {};
     try { prefs = JSON.parse(localStorage.getItem("prefs") ?? "{}"); } catch {}
@@ -663,7 +665,7 @@ export default class Files extends View {
 
   // Whether the machine has the tool, asked again when it was missing (installed meanwhile) or
   // not known yet: for itself, as the question asked before may never be answered (diff.js).
-  async sure(tool) { return this.has(tool) === true || probe(exec, tools, this.on, tool.bin, { again: true }); }
+  async sure(tool) { return this.has(tool) === true || probe(this.exec, tools, this.on, tool.bin, { again: true }); }
 
   // The layout's "Diff tool" (Settings > Look, its `diff_tool` option). Herdr before 0.1.19 has
   // no layout options: Automatic. Read while rendering too, so a new choice shows at once.
@@ -699,92 +701,38 @@ export default class Files extends View {
   // floating window: ↑ ↓ and Space go on to the next file. place "tab": a tab of its own. With
   // rel, the file is shown the tool's way (diff/registry.js): the running pane is told (hunk),
   // a run for that file takes the pane's place (delta), or the pane only opens (lazygit).
+  // Requests go to the panel's worker (diff/flow.js), one after the other: tab and pane are
+  // what is focused now, when asked.
   showDiff(rel, place, cx, keys = false) {
     if (!this.inRepo()) { notify({ title: "No diff here", body: noRepo(this.git), level: "info", timeout: 2500 }); return; }
-    const ctx = this.ctx, on = this.on ?? null, tops = this.tops(), top = this.git.top;
     const file = rel == null ? null : repoFile(this.git.prefix, rel);
     const untracked = rel != null && rowStatus(this.git, rel).status === "?";
     const keep = (Boolean(file) || keys) && place === "right" && this.handle.is_focused();
-    cx.spawn(async (cx) => {
-      try {
-        const tool = await this.diffTool();
-        if (!tool || !this.current(ctx)) return;
-        const io = { exec, sleep: (ms) => cx.sleep(ms), on, tops };
-        const f = focused(), ask = { tool, place, tab: f?.tab ?? null, pane: f?.pane ?? null, on, tops, top, file, untracked };
-        let all = panes(), args = argvs(terminals());
-        let plan = diffPlan({ ...ask, panes: all, argv: args });
-        // A pane whose run may not be ended (diff.js's replaceable) is planned as if it weren't there.
-        if (plan.replace && !(await replaceable(plan.replace, args.get(plan.replace.terminal), tool, (t) => this.foregroundOf(t)))) {
-          if (!this.current(ctx)) return;
-          all = panes(); args = argvs(terminals());
-          plan = diffPlan({ ...ask, panes: all, argv: args, skip: new Set([plan.replace.pane]) });
-        }
-        let mark = null;
-        if (plan.open) {
-          if (file && tool.mark) mark = await tool.mark(io);
-          run(...plan.open);
-          const fresh = plan.replace ? await this.replacePane(plan.replace, tool, all, cx) : null;
-          // The new pane takes the keyboard. The panel takes it back a moment later; a pane
-          // replaced leaves it where it was, as a pane that is told does; a tab's gets it.
-          if (keep) { await this.paneTook(f?.pane ?? null, cx); if (this.current(ctx)) this.handle.focus(); }
-          else if (plan.replace && plan.focus) { if (fresh) run("pane.focus", { pane: fresh }); }
-          else if (plan.replace && f?.pane && f.pane !== plan.replace.pane) run("pane.focus", { pane: f.pane });
-        } else if (plan.focus) run("pane.focus", { pane: plan.reuse });
-        if (!file || tool.file !== "steer") return;
-        const went = await tool.steer(io, { file, mark, wait: plan.open ? FRESH_WAIT : SHOWN_WAIT });
-        if (went === "missing") notify({ title: `${tool.name} doesn't list this file`, body: file, level: "info", timeout: 3000 });
-      } catch (e) { notify({ title: "Could not show the diff", body: message(e), level: "error", timeout: 4000 }); }
-      finally { cx.notify(); }
-    });
+    const f = focused();
+    this.flow.put("diff", { ctx: this.ctx, on: this.on ?? null, tops: this.tops(), top: this.git.top, file, untracked, place, keep, tab: f?.tab ?? null, pane: f?.pane ?? null }, this.starter(cx));
   }
-
-  // A pane just opened takes the keyboard once it shows: some time after the command, longer
-  // for a tool that starts slowly. The panel takes it back only then, or it would lose it
-  // again: until the focused pane is another than `was` (at most 1.5 s), and a moment more.
-  async paneTook(was, cx) {
-    for (let i = 0; i < 30 && (focused()?.pane ?? null) === was; i++) await cx.sleep(50);
-    await cx.sleep(KEEP_MS);
-  }
-
-  // A run that takes the place of pane `old` (a tool that runs per file): it has just opened
-  // right of it. The two trade places and the old run ends, its pane with it. Herdr gives a
-  // closed pane's room to the one before it, now the new one: so the pane keeps the place and
-  // the size the person gave it (ended where it stood, it would halve with every file).
-  // `before`: the panes there were. Returns the new pane, null when it didn't show up.
-  async replacePane(old, tool, before, cx) {
-    const known = new Set(before.map((p) => p.pane));
-    let fresh = null;
-    for (let i = 0; i < 20 && !fresh; i++) {
-      fresh = newPane(panes(), argvs(terminals()), { tool, tab: old.tab, before: known });
-      if (!fresh) await cx.sleep(50);
-    }
-    // Asked again just before: in a tab, something else may run there by now. Not proven, or
-    // gone from its place meanwhile: it stays, beside the new one.
-    const argv = argvs(terminals()).get(old.terminal);
-    if (!(await replaceable(old, argv, tool, (t) => this.foregroundOf(t)))) return fresh;
-    if (!panes().some((p) => p.pane === old.pane && p.terminal === old.terminal && p.tab === old.tab)) return fresh;
-    if (fresh) run("pane.swap", { pane: fresh, target: old.pane });
-    run("terminal.kill", { terminal: old.terminal });
-    return fresh;
-  }
-
-  // The program in front of a terminal (`hc get`), null without an answer within HC_MS.
-  foregroundOf(t) { return bounded(hc(["get", t, "--json"]).then(foregroundIn), HC_MS, this.after); }
 
   // The git client for the repo: its pane comes to the front, or a tab of its own opens.
   openGit(cx) {
     if (!this.inRepo()) { notify({ title: "No repository here", body: noRepo(this.git), level: "info", timeout: 2500 }); return; }
-    const ctx = this.ctx, on = this.on ?? null, tops = this.tops(), top = this.git.top;
-    cx.spawn(async (cx) => {
+    this.flow.put("git", { ctx: this.ctx, on: this.on ?? null, tops: this.tops(), top: this.git.top, tool: GIT }, this.starter(cx));
+  }
+
+  // How the worker runs: in a task of the panel, with Herdr as diff/flow.js takes it; every
+  // exec and hc there bounded by a timer of its own.
+  starter(cx) {
+    return (loop) => cx.spawn(async (cx) => {
+      const sleep = (ms) => cx.sleep(ms);
       try {
-        if (!(await this.sure(GIT))) { notify({ title: GIT.missing, body: GIT.how, level: "warning", timeout: 6000 }); return; }
-        if (!this.current(ctx)) return;
-        const plan = gitPlan({ tool: GIT, panes: panes(), argv: argvs(terminals()), tab: focused()?.tab ?? null, on, tops, top });
-        if (plan.open) run(...plan.open); else run("pane.focus", { pane: plan.reuse });
-      } catch (e) { notify({ title: `Could not open ${GIT.name}`, body: message(e), level: "error", timeout: 4000 }); }
-      finally { cx.notify(); }
+        await loop({ run, panes, terminals, focused, sleep, now: () => Date.now(), after: this.after, exec: this.exec,
+          current: (ctx) => this.current(ctx), tool: () => this.diffTool(), sure: (t) => this.sure(t), toast: notify,
+          reclaim: (ctx) => { if (this.current(ctx)) this.handle.focus(); }, foregroundOf: (t) => this.foregroundOf(t) });
+      } finally { cx.notify(); }
     });
   }
+
+  // The program in front of a terminal (`hc get`), null without an answer within HC_MS.
+  foregroundOf(t) { return bounded(hc(["get", t, "--json"]).then(foregroundIn), HC_MS, this.after); }
 
   // ── context menu ─────────────────────────────────────────────────────────────────────
   // The context menu's entries for one path, in groups (input.js).

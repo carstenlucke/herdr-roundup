@@ -21,19 +21,26 @@ export const navigateArgs = (id, file) => ["session", "navigate", id, "--file", 
 // them lists the file, "none" without a session. `before`: the ids known before a pane was
 // opened; then only a new one counts. `wait` ms: for a session to register, or a watching one
 // to take the file in. Every session of the repo is steered: which pane each one is in isn't
-// known here.
-export async function steer({ exec, sleep, on, tops, file, before = null, wait = 0, now = Date.now }) {
+// known here. Without a file it only waits for a session: "shown" once one is there.
+// `stop()`: the request was overtaken by a newer one (diff/flow.js): "stopped", asked before
+// each round, before navigating and before trying again; a navigate under way is awaited, not
+// repeated. A session that registered is left to the newer request, which finds the pane.
+export async function steer({ exec, sleep, on, tops, file, before = null, wait = 0, now = Date.now, stop = () => false }) {
   const until = now() + wait;
   for (;;) {
+    if (stop()) return "stopped";
     const r = await exec("hunk", ["session", "list", "--json"], { on, timeout: 5000 }).catch(() => null);
     let ids = r?.code === 0 ? sessionIds(r.stdout, tops) : [];
     if (before) ids = ids.filter((id) => !before.has(id));
     let state = "none";
     if (ids.length) {
-      const went = await Promise.all(ids.map((id) => exec("hunk", navigateArgs(id, file), { on, timeout: 5000 }).then((x) => x.code === 0, () => false)));
+      if (file == null) return "shown";
+      if (stop()) return "stopped";
+      const went = await Promise.all(ids.map((id) => exec("hunk", navigateArgs(id, file), { on, timeout: 5000 }).then((x) => x?.code === 0, () => false)));
       if (went.some(Boolean)) return "shown";
       state = "missing";
     }
+    if (stop()) return "stopped";
     if (now() >= until) return state;
     await sleep(300);
   }

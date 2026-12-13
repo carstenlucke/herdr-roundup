@@ -455,7 +455,8 @@ on macOS, and can be dragged between 44 and 480px). Top to bottom:
   - `lazygit`: refreshes by itself; the file is picked there.
 
   Shift-Space and "Show diff in tab" use a tab instead (one already there
-  comes to the front). Beside the search: a button for the pane without a
+  comes to the front). Requests run one after the other; one still waiting
+  gives way to a newer one. Beside the search: a button for the pane without a
   file, and one for `lazygit` in a tab (its pane comes to the front when it
   runs). `q` closes the pane; a tab keeps Herdr's shell. A tool is one file
   in `mods/roundup-files/diff/`, whose `registry.js` describes what it must

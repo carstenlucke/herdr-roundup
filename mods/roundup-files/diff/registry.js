@@ -20,7 +20,9 @@
 //   live       whether a running pane follows the working tree by itself
 //   mark(io)   optional, before a pane opens: what `steer` needs to tell the new pane apart
 //   steer(io, { file, mark, wait })  with file "steer": "shown", "missing" (the tool doesn't
-//              list the file) or "none" (no running pane answered). io: { exec, sleep, on, tops }
+//              list the file), "none" (no running pane answered) or "stopped" (io.stop() said
+//              the request was overtaken). Without a file: waits for the new pane to answer.
+//              io: { exec, sleep, now, on, tops, stop }
 //
 // The order is Automatic's: the first one installed. hunk shows the file and follows it,
 // delta shows the file, lazygit follows but leaves picking the file to the person.
