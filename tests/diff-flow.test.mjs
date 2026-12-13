@@ -15,8 +15,8 @@ const deltaArgv = (file) => DELTA.argv({ top: TOP, file, untracked: false });
 // Herdr as the worker sees it. `show`: how long a new pane takes to show (null: never), `end`: how
 // long an ended run's pane takes to go, `register`: how long a new hunk pane's session takes, `old`:
 // hunk sessions there from the start, `hang`: exec never answers, `lists(file)`: whether hunk
-// lists the file.
-function herdr({ show = 300, end = 200, register = 500, old = [], hang = false, lists = () => true, unknown = 0 } = {}) {
+// lists the file, `lag`: how long after it shows a new pane takes the focus.
+function herdr({ show = 300, end = 200, register = 500, old = [], hang = false, lists = () => true, unknown = 0, lag = 0 } = {}) {
   let t = 0, n = 0;
   const timers = [];
   const w = { panes: [{ pane: "p0", tab: "a", terminal: "t0", cwd: TOP, program: { key: "claude", name: "Claude", shell: false } }], argv: new Map([["t0", ["claude"]]]),
@@ -24,7 +24,7 @@ function herdr({ show = 300, end = 200, register = 500, old = [], hang = false, 
   const at = (ms, fn) => { const e = { at: t + ms, fn, cancel() { const i = timers.indexOf(e); if (i >= 0) timers.splice(i, 1); } }; timers.push(e); return e; };
   const fire = () => { for (;;) { timers.sort((a, b) => a.at - b.at); if (!timers.length || timers[0].at > t) return; timers.shift().fn(); } };
   const kind = (argv) => { const p = program(argv); return p === "git" ? { key: "git", name: "Git", shell: false } : p === "lazygit" ? { key: "lazygit", name: "Git Changes", shell: false } : { key: "program", name: p, shell: false }; };
-  const add = (tab, argv) => { const id = `p${++n}`, term = `t${n}`; w.panes.push({ pane: id, tab, terminal: term, cwd: TOP, program: kind(argv) }); w.argv.set(term, argv); w.born.set(term, t); w.focus = id; return id; };
+  const add = (tab, argv) => { const id = `p${++n}`, term = `t${n}`; w.panes.push({ pane: id, tab, terminal: term, cwd: TOP, program: kind(argv) }); w.argv.set(term, argv); w.born.set(term, t); if (lag) at(lag, () => { w.focus = id; }); else w.focus = id; return id; };
   const run = (cmd, a) => {
     w.runs.push(cmd);
     if (cmd === "terminal.kill") (w.killed ??= []).push(a.terminal);
@@ -340,6 +340,31 @@ test("flow: B after A's run, before its pane shows: one pane, B shown, and one k
     assert.ok(!h.w.navigated.some(([, f]) => f === "a.ts"));
     assert.equal(h.w.reclaimed, keep ? 1 : 0, keep ? "B takes it back from the pane A opened" : "A was overtaken, B was asked from a button");
   }
+});
+
+test("flow: B comes while the pane A opened takes the keyboard: B takes it back once, also when C overtakes B, and not after a click elsewhere", async () => {
+  // A's pane shows at 300 ms and takes the focus at 400; B, from the keys, comes at 350.
+  const h = herdr({ lag: 100, register: 800 });
+  h.tools(HUNK);
+  h.put("diff", { file: "a.ts", keep: true });
+  await h.drive(30000, [[350, () => h.put("diff", { file: "b.ts", keep: true })]]);
+  assert.equal(h.w.reclaimed, 1, "A was overtaken once its pane had the keyboard: B takes it back");
+  assert.equal(h.w.navigated.at(-1)?.[1], "b.ts");
+  // C comes while B asks for the tool: B leaves A's pane to C.
+  const c = herdr({ register: 800 });
+  let asked = 0;
+  c.env.tool = async () => { if (++asked === 2) c.put("diff", { file: "c.ts", keep: true }); await c.env.sleep(200); return HUNK; };
+  c.put("diff", { file: "a.ts", keep: true });
+  await c.drive(30000, [[300, () => c.put("diff", { file: "b.ts", keep: true })]]);
+  assert.equal(asked, 3);
+  assert.equal(c.w.reclaimed, 1, "C takes the keyboard back from the pane A opened");
+  assert.equal(c.w.navigated.at(-1)?.[1], "c.ts");
+  // Someone clicks into another pane before B: the keyboard stays there.
+  const k = herdr({ lag: 100, register: 800 });
+  k.tools(HUNK);
+  k.put("diff", { file: "a.ts", keep: true });
+  await k.drive(30000, [[350, () => k.put("diff", { file: "b.ts", keep: true })], [700, () => { k.w.focus = "p0"; }]]);
+  assert.equal(k.w.reclaimed, 0);
 });
 
 test("flow: the sessions before the pane opened aren't known: no old session is told, also not by B waiting", async () => {

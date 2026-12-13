@@ -131,19 +131,31 @@ async function took(env, pane) {
   return has();
 }
 
-// The panel takes the keyboard back from `pane` for a request still current (keep).
-async function reclaim(env, job, stop, pane) {
-  if (await took(env, pane) && !stop() && env.current(job.ctx)) env.reclaim(job.ctx);
+// The panel takes the keyboard back from `pane` for a request still current (keep). Overtaken
+// once `pane` took it, the request hands that on (w.opened): the next one takes it back if it is
+// asked from the keys too and finds this pane. A pane that never took it (or lost it to a click
+// elsewhere) leaves nothing to hand on.
+async function reclaim(env, job, stop, pane, w) {
+  const has = await took(env, pane);
+  if (has && stop()) { w.opened = pane; return; }
+  if (w.opened === pane) w.opened = null;
+  if (has && env.current(job.ctx)) env.reclaim(job.ctx);
 }
 
 // ── a diff ───────────────────────────────────────────────────────────────────────────────
 // job: { ctx, on, tops, top, root, file, untracked, place, keep, tab, pane } (tab and pane: what
 // was focused when it was asked for: a second Shift-Space plans from the same tab as the first).
 export async function showDiff(env, job, stop, w = { killed: new Set(), opened: null, unclear: null, went: null, n: 0 }) {
-  const { ctx, on, tops, top, file, untracked, place, keep } = job;
-  // A pane the request before opened for the panel's keys and left to this one, overtaken.
+  // A pane the request before opened for the panel's keys and left to this one, overtaken. It
+  // stays handed on until a request not overtaken ends: one overtaken in turn leaves it to the
+  // next (B overtaken by C while it asks for the tool: C takes the keyboard back).
   const handed = w.opened;
-  w.opened = null;
+  try { await diff(env, job, stop, w, handed); }
+  finally { if (!stop() && w.opened === handed) w.opened = null; }
+}
+
+async function diff(env, job, stop, w, handed) {
+  const { ctx, on, tops, top, file, untracked, place, keep } = job;
   const tool = await env.tool();
   if (!tool || stop() || !still(env, job, w)) return;
   const io = { exec: env.exec, sleep: env.sleep, now: env.now, on, tops, stop };
@@ -178,7 +190,7 @@ export async function showDiff(env, job, stop, w = { killed: new Set(), opened: 
   if (!p.open) {
     if (p.focus) { env.run("pane.focus", { pane: p.reuse }); went(w, job, all.find((x) => x.pane === p.reuse)?.tab); }
     // That pane took the keyboard from the panel: asked from its keys too, this one takes it back.
-    else if (keep && handed === p.reuse) await reclaim(env, job, stop, p.reuse);
+    else if (keep && handed === p.reuse) await reclaim(env, job, stop, p.reuse, w);
     // A pane opened without knowing the sessions before it: its own isn't known yet, and
     // telling the repo's sessions now could reach only an old one. Not told, for as long as
     // the new one may take to register.
@@ -234,7 +246,7 @@ export async function showDiff(env, job, stop, w = { killed: new Set(), opened: 
   // that is told does; a tab's gets it. Nothing is focused across a change by hand.
   if (keep) {
     if (stop()) w.opened = fresh.pane;
-    else await reclaim(env, job, stop, fresh.pane);
+    else await reclaim(env, job, stop, fresh.pane, w);
   } else if (!stop() && old && inPlace(env, job, w)) {
     const now = env.panes();
     if (p.focus) { if (holds(now, fresh)) { env.run("pane.focus", { pane: fresh.pane }); went(w, job, fresh.tab); } }
