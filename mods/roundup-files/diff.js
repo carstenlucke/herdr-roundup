@@ -5,8 +5,8 @@
 
 export { TOOLS, AUTO, byId, withRole, choose } from "./diff/registry.js";
 export { sessionIds, navigateArgs, steer, sessionsNow } from "./diff/hunk.js";
-export { program, launched, unwrap, foreground } from "./diff/launch.js";
-import { launched, foreground } from "./diff/launch.js";
+export { program, launched, unwrap, foreground, sameRun } from "./diff/launch.js";
+import { launched, unwrap, foreground, sameRun } from "./diff/launch.js";
 
 // How long a pane just opened gets to answer (hunk: to register its session), and a file just
 // changed to show up in a watching one.
@@ -63,14 +63,15 @@ export const shows = (p, argv, tool) => Boolean(p?.terminal) && (named(p, tool.p
 
 // Whether pane `old` (a pane of `tool`, about to be replaced) may be ended: its terminal was
 // started as Roundup starts the tool, and runs that start still. Started directly, it ended
-// with it, so its argv says enough. Behind a tab's shell the program in front must be the
-// tool's own call (`foregroundOf(terminal)`: `hc get`'s foreground argv, null without an
-// answer); a `git log` typed there after delta ended is someone's work. No answer: not ended.
+// with it, so its argv says enough. Behind a tab's shell the program in front must be that
+// very start (`foregroundOf(terminal)`: `hc get`'s foreground argv, null without an answer):
+// a `git log` typed there after delta ended is someone's work, and so is another Roundup
+// call (another -C, another file) typed or pasted there. No answer: not ended.
 export async function replaceable(old, argv, tool, foregroundOf) {
   if (!old?.terminal || !Array.isArray(argv) || !tool.mine(argv)) return false;
   if (!launched(argv)) return true;
   const fg = await foregroundOf(old.terminal).catch(() => null);
-  return Array.isArray(fg) && !launched(fg) && tool.mine(fg);
+  return Array.isArray(fg) && !launched(fg) && sameRun(fg, unwrap(argv));
 }
 
 // `hc get`'s answer for a terminal: its foreground argv (launch.js), null without one.

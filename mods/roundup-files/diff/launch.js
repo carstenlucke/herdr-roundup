@@ -18,6 +18,13 @@ const base = (p) => String(p ?? "").split(/[\\/]/).pop().replace(/\.exe$/i, "");
 // The program argv runs: "" for none.
 export const program = (argv) => { const a = unwrap(argv); return a.length ? base(a[0]) : ""; };
 
+// Whether a terminal started with `argv` runs `run`: the same program (argv[0] may be a path),
+// the rest the same, alone or behind Herdr's shell launcher.
+export function sameRun(argv, run) {
+  const a = unwrap(argv);
+  return Array.isArray(run) && a.length === run.length && program(a) === program(run) && a.slice(1).every((x, i) => x === run[i + 1]);
+}
+
 // `hc get <terminal> --json`'s foreground process as argv, null where it doesn't say.
 export function foreground(stdout) {
   try { const a = JSON.parse(stdout)?.foreground?.argv; return Array.isArray(a) && a.length && a.every((x) => typeof x === "string") ? a : null; }

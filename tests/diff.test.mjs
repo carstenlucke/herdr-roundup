@@ -161,6 +161,9 @@ test("replaceable: a pane started directly is; one behind a tab's shell only whi
   assert.equal(asked, 0, "not asked: the split ended with its program");
   assert.equal(await replaceable(old, inShell(deltaArgv("a.ts")), DELTA, fg(deltaArgv("a.ts"))), true, "its own git call in front");
   assert.equal(await replaceable(old, inShell(deltaArgv("a.ts")), DELTA, fg(["git", "log"])), false, "git log typed there after q");
+  assert.equal(await replaceable(old, inShell(deltaArgv("a.ts")), DELTA, fg(deltaArgv("b.ts"))), false, "another Roundup call typed there: not the start");
+  assert.equal(await replaceable(old, inShell(deltaArgv("a.ts")), DELTA, fg(DELTA.argv({ top: "/code/other", file: "a.ts" }))), false, "another -C");
+  assert.equal(await replaceable(old, inShell(deltaArgv("a.ts")), DELTA, fg(["/usr/bin/git", ...deltaArgv("a.ts").slice(1)])), true, "git by its path");
   assert.equal(await replaceable(old, inShell(deltaArgv("a.ts")), DELTA, fg(["vim", "hunk"])), false);
   assert.equal(await replaceable(old, inShell(deltaArgv("a.ts")), DELTA, fg(null)), false, "no answer (hc's time ran out, no field): not ended");
   assert.equal(await replaceable(old, inShell(deltaArgv("a.ts")), DELTA, () => Promise.reject(new Error("gone"))), false);

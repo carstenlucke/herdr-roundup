@@ -95,6 +95,28 @@ test("flow: a replacing run that shows up late is still swapped in, and the old 
   assert.equal(h.w.panes.filter((p) => p.program.key === "git").length, 1);
 });
 
+test("flow: the new pane goes while the old one's run is asked for: nothing swapped, ended or focused", async () => {
+  const h = herdr();
+  h.tools(DELTA);
+  h.w.panes.push({ pane: "pd", tab: "b", terminal: "td", cwd: TOP, program: { key: "git", name: "Git", shell: false } });
+  h.w.argv.set("td", inShell(deltaArgv("a.ts")));
+  let asked = 0;
+  h.env.foregroundOf = async (term) => {
+    if (++asked === 2) {
+      // The second question, just before the swap: the new run ends meanwhile (an error, q).
+      await h.env.sleep(1000);
+      const fresh = h.w.panes.find((p) => p.tab === "b" && p.terminal !== "td");
+      h.w.panes = h.w.panes.filter((p) => p !== fresh); h.w.argv.delete(fresh.terminal);
+    }
+    return unwrap(h.w.argv.get(term));
+  };
+  h.put("diff", { file: "b.ts", place: "tab" });
+  await h.drive();
+  assert.equal(asked, 2);
+  assert.deepEqual(h.w.runs, ["pane.split"], "no swap, no kill, no focus: the old diff stays");
+  assert.ok(h.w.panes.some((p) => p.terminal === "td"));
+});
+
 test("flow: no new pane within its time: nothing swapped, nothing ended, a toast", async () => {
   const h = herdr({ show: null });
   h.tools(DELTA);

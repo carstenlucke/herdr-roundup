@@ -15,7 +15,9 @@
 //        reclaim(ctx) (the panel takes the keyboard back), foregroundOf(terminal) }
 // exec and hc are bounded already (boundedExec): one that never answers can't hold the worker.
 
-import { diffPlan, gitPlan, argvs, shows, machineOf, inRepo, replaceable, program, unwrap, FRESH_WAIT, SHOWN_WAIT, bounded } from "../diff.js";
+import { diffPlan, gitPlan, argvs, shows, machineOf, inRepo, replaceable, sameRun, FRESH_WAIT, SHOWN_WAIT, bounded } from "../diff.js";
+
+export { sameRun };
 
 // How long an opened pane gets to show up as the tool's, and a replaced one to go.
 export const SHOW_MS = 5000, GONE_MS = 5000;
@@ -73,13 +75,6 @@ async function until(env, ms, check) {
   }
 }
 
-// Whether a terminal started with `argv` runs `run`: the same program (argv[0] may be a path),
-// the rest the same, alone or behind Herdr's shell launcher.
-export function sameRun(argv, run) {
-  const a = unwrap(argv);
-  return a.length === run.length && program(a) === program(run) && a.slice(1).every((x, i) => x === run[i + 1]);
-}
-
 // The pane a run just opened: not there before, started with `run`, the tool's in the eyes of
 // toolPanes (its machine, its folder in the repo), in tab `tab`, or in a new tab (tab null).
 export function opened(panes, argv, { tool, run, on, tops, before, tabs, tab }) {
@@ -89,6 +84,9 @@ export function opened(panes, argv, { tool, run, on, tops, before, tabs, tab }) 
 }
 
 const where = (env) => ({ all: env.panes(), argv: argvs(env.terminals()) });
+
+// Whether pane x (pane, terminal, tab) still stands as it stood.
+const holds = (all, x) => all.some((y) => y.pane === x.pane && y.terminal === x.terminal && y.tab === x.tab);
 
 // The panel asked from its keys keeps the keyboard: the pane just opened takes it once it shows
 // (some time after the command, longer for a slow tool), so the panel takes it back only then:
@@ -151,11 +149,16 @@ export async function showDiff(env, job, stop, w = { killed: new Set() }) {
     // Without the new pane nothing is swapped or ended: two panes rather than a lost diff.
     if (!fresh) { if (!stop()) env.toast({ title: `The new ${tool.name} pane didn't show up`, body: "The last one stays.", level: "info", timeout: 3000 }); }
     else {
-      // Asked again just before: in a tab, something else may run there by now.
-      const { argv } = where(env);
-      const still = env.panes().some((x) => x.pane === old.pane && x.terminal === old.terminal && x.tab === old.tab);
-      if (still && await replaceable(old, argv.get(old.terminal), tool, env.foregroundOf)
-        && env.panes().some((x) => x.pane === old.pane && x.terminal === old.terminal && x.tab === old.tab)) {
+      // Asked again just before: in a tab, something else may run there by now. The answer may
+      // take a while, so both panes are looked at again after it: the new one still showing
+      // its run, the old one still the tool's with the start it had. run() answers nothing, and
+      // a swap Herdr refuses would still end the old run: unsure, neither happens.
+      const start = where(env).argv.get(old.terminal);
+      const ok = holds(env.panes(), old) && await replaceable(old, start, tool, env.foregroundOf);
+      const { all: now, argv } = where(env);
+      const oldHere = ok && holds(now, old) && JSON.stringify(argv.get(old.terminal)) === JSON.stringify(start) && shows(now.find((x) => x.pane === old.pane), start, tool);
+      const freshHere = holds(now, fresh) && sameRun(argv.get(fresh.terminal), run) && shows(now.find((x) => x.pane === fresh.pane), argv.get(fresh.terminal), tool);
+      if (oldHere && freshHere) {
         // The two trade places and the old run ends, its pane with it. Herdr gives a closed
         // pane's room to the one before it, now the new one: the pane keeps the place and the
         // size the person gave it (ended where it stood, it would halve with every file).
@@ -171,7 +174,7 @@ export async function showDiff(env, job, stop, w = { killed: new Set() }) {
   // gets it.
   if (keep) { await took(env, was); env.reclaim(ctx); }
   else if (!stop() && fresh) {
-    if (p.replace && p.focus) env.run("pane.focus", { pane: fresh.pane });
+    if (p.replace && p.focus) { if (holds(env.panes(), fresh)) env.run("pane.focus", { pane: fresh.pane }); }
     else if (p.replace && job.pane && job.pane !== p.replace.pane) env.run("pane.focus", { pane: job.pane });
   }
   return tell(env, tool, io, stop, { file, mark, wait: FRESH_WAIT });
