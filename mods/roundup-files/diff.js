@@ -5,6 +5,8 @@
 
 export { TOOLS, AUTO, byId, withRole, choose } from "./diff/registry.js";
 export { sessionIds, navigateArgs, steer, sessionsNow } from "./diff/hunk.js";
+export { program, launched, unwrap, foreground } from "./diff/launch.js";
+import { launched, foreground } from "./diff/launch.js";
 
 // How long a pane just opened gets to answer (hunk: to register its session), and a file just
 // changed to show up in a watching one.
@@ -48,12 +50,43 @@ export const machineOf = (id) => (String(id ?? "").includes("/") ? String(id).sp
 
 // Whether pane p shows `tool` now: Herdr names the running program as the tool does (also one
 // someone started from a shell), or the pane's terminal was started as Roundup starts the tool
-// and still runs it (a tab's program runs in a shell, which is what is left when it ended).
+// and still runs it. Started directly (a split), the pane ends with the program; a tab's
+// program runs behind Herdr's shell launcher, which leaves a shell when it ended, and in that
+// shell anything may run next (`less`, `vim hunk`) with the start argv unchanged: there the
+// program running now must be one the tool runs as (`runs`; delta's is git). That is enough
+// to keep a pane or bring it to the front, not to end it (`replaceable`).
 // `argv`: the terminal's, from terminals().
 const lower = (v) => String(v ?? "").toLowerCase();
-export const shows = (p, argv, tool) => Boolean(p?.terminal) && (
-  [p.program?.key, p.program?.name].some((v) => tool.programs.includes(lower(v)))
-  || (!p.program?.shell && Array.isArray(argv) && tool.mine(argv)));
+const named = (p, list) => [p.program?.key, p.program?.name].some((v) => (list ?? []).includes(lower(v)));
+export const shows = (p, argv, tool) => Boolean(p?.terminal) && (named(p, tool.programs)
+  || (Array.isArray(argv) && tool.mine(argv) && (launched(argv) ? named(p, tool.runs) : !p.program?.shell)));
+
+// Whether pane `old` (a pane of `tool`, about to be replaced) may be ended: its terminal was
+// started as Roundup starts the tool, and runs that start still. Started directly, it ended
+// with it, so its argv says enough. Behind a tab's shell the program in front must be the
+// tool's own call (`foregroundOf(terminal)`: `hc get`'s foreground argv, null without an
+// answer); a `git log` typed there after delta ended is someone's work. No answer: not ended.
+export async function replaceable(old, argv, tool, foregroundOf) {
+  if (!old?.terminal || !Array.isArray(argv) || !tool.mine(argv)) return false;
+  if (!launched(argv)) return true;
+  const fg = await foregroundOf(old.terminal).catch(() => null);
+  return Array.isArray(fg) && !launched(fg) && tool.mine(fg);
+}
+
+// `hc get`'s answer for a terminal: its foreground argv (launch.js), null without one.
+export const foregroundIn = (r) => (r?.code === 0 ? foreground(r.stdout) : null);
+
+// A promise bounded by `ms`: `fallback` when it hasn't settled by then (or rejected). An exec
+// or hc call can stay without an answer for good (FIL-128); its own timeout doesn't help then.
+// `after(ms, fn)`: a timer that can be cancelled (cx.timer.after), cancelled once it is settled.
+export async function bounded(promise, ms, after, fallback = null) {
+  let timer = null;
+  try {
+    const deadline = new Promise((resolve) => { timer = after(ms, () => resolve(fallback)); });
+    return await Promise.race([Promise.resolve(promise).catch(() => fallback), deadline]);
+  } catch { return fallback; }
+  finally { try { timer?.cancel?.(); } catch {} }
+}
 
 // terminals() as a lookup: a terminal's address → its argv.
 export const argvs = (terminals) => new Map((terminals ?? []).map((t) => [t.address, t.argv]));
@@ -74,8 +107,8 @@ export function logicalTop(root, prefix) {
 }
 
 // The panes of `tool` for this repo on this machine: the one in the shown tab, one in another.
-export function toolPanes(panes, argv, { tool, tab, on, tops }) {
-  const mine = panes.filter((p) => shows(p, argv.get(p.terminal), tool) && machineOf(p.pane) === (on ?? null) && inRepo(p.cwd, tops));
+export function toolPanes(panes, argv, { tool, tab, on, tops, skip = null }) {
+  const mine = panes.filter((p) => !skip?.has(p.pane) && shows(p, argv.get(p.terminal), tool) && machineOf(p.pane) === (on ?? null) && inRepo(p.cwd, tops));
   return { here: mine.find((p) => p.tab === tab) ?? null, other: mine.find((p) => p.tab !== tab) ?? null };
 }
 
@@ -89,8 +122,9 @@ export function toolPanes(panes, argv, { tool, tab, on, tops }) {
 // A pane split with argv runs the program itself and closes when it ends (q); a tab's program
 // runs in Herdr's shell launcher, which leaves a shell in the tab afterwards. The tab gets no
 // name: the tab bar then names it by what runs in it, the shell again after the program ended.
-export function diffPlan({ tool, place, panes, argv, tab, pane, on, tops, top, file = null, untracked = false }) {
-  const { here, other } = toolPanes(panes, argv, { tool, tab, on, tops });
+// `skip`: panes not to count (one that may not be replaced: then it is planned as without it).
+export function diffPlan({ tool, place, panes, argv, tab, pane, on, tops, top, file = null, untracked = false, skip = null }) {
+  const { here, other } = toolPanes(panes, argv, { tool, tab, on, tops, skip });
   const shown = place === "tab" ? other : here, focus = place === "tab";
   const run = tool.argv({ top, file: tool.file === "argv" ? file : null, untracked });
   if (shown && tool.file !== "argv") return { reuse: shown.pane, focus };

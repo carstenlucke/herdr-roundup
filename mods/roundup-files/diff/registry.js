@@ -8,7 +8,10 @@
 //              installs none: `missing` and `how` are what a toast says where it isn't
 //   roles      "diff": shows the working tree's changes; "git": a git client
 //   programs   what Herdr calls the running program: a pane someone started by hand counts
-//   mine(argv) whether a terminal started with argv is one Roundup opened for this tool
+//   runs       what Herdr calls the program of a run Roundup started: in a tab, behind Herdr's
+//              shell, the pane counts only while one of these runs there (launch.js)
+//   mine(argv) whether a terminal started with argv is one Roundup opened for this tool: the
+//              tool at the program's place (launch.js's program), alone or behind the shell
 //   argv({ top, file, untracked })  the program to run: for the repo's changes, or (only
 //              with file "argv") for one file's, `file` from the repo's top with "/"
 //   file       how a file asked for is shown: "steer" (the running pane is told: `steer`),

@@ -16,7 +16,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, InputState, Input, Scrollbar, Popup, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import * as host from "herdr";
-import { spaces, panes, terminals, focused, readTextFile, watchFolder, theme, settings, window, props, notify, openOverlay, closeOverlay, shared, setShared, nextCommand, run, exec, checking } from "herdr";
+import { spaces, panes, terminals, focused, readTextFile, watchFolder, theme, settings, window, props, notify, openOverlay, closeOverlay, shared, setShared, nextCommand, run, exec, hc, checking } from "herdr";
 import { newPace, due, changed as changeDue, started, ended } from "./pace.js";
 import { iconFor, rootIcon } from "./icon.js";
 import { listDir, buildIndex, diskSearch, kinds, prunedName, realPath, homeOf } from "./disk.js";
@@ -28,7 +28,7 @@ import { diskRows, hitRows, changedRows, rowStatus } from "./rows.js";
 import { match, cursorAfter, outdated, classify, applyRecheck, STALE_AGE } from "./search.js";
 import { location } from "./location.js";
 import { ROW, NO_DIFF, menuItems, menuHeight, keyMenuAt, menuKey, moveIndex, clickAction, spaceAction, diffKey, scriptRel } from "./input.js";
-import { TOOLS, AUTO, byId, withRole, choose, installed, probe, unasked, repoFile, logicalTop, argvs, diffPlan, gitPlan, newPane, FRESH_WAIT, SHOWN_WAIT } from "./diff.js";
+import { TOOLS, AUTO, byId, withRole, choose, installed, probe, unasked, repoFile, logicalTop, argvs, diffPlan, gitPlan, newPane, replaceable, foregroundIn, bounded, FRESH_WAIT, SHOWN_WAIT } from "./diff.js";
 import { listNote, footerLines, linkTip, statusColor, changeColors, gitReason, noRepo, GIT_FAILED } from "./panel-text.js";
 // A copy of roundup-preview's: how it opens and which pane already shows a file. sync.sh
 // checks that the two copies match.
@@ -42,6 +42,8 @@ const SAVED = 50;
 const FOLLOW_MS = 150;
 // How long after the opened diff pane took the keyboard the panel takes it back (paneTook).
 const KEEP_MS = 250;
+// How long `hc get` may take before a pane counts as not proven to run its tool (replaceable).
+const HC_MS = 3000;
 const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", cjs: "js", toml: "yaml", yml: "yaml", jsonc: "json", svelte: "html", vue: "html", htm: "html", sh: "bash", zsh: "bash" };
 const VIEWS = [["all", "All"], ["changed", "Changed"]];
 // What search in All reads: git's files (without ignored ones; the disk outside a repo and in
@@ -70,6 +72,7 @@ export default class Files extends View {
     this.menu = props()?.menu ?? null;
     if (this.menu) return;
     this.handle = cx.focus_handle();
+    this.after = (ms, f) => cx.timer.after(ms, f);
     this.scroll = VirtualListScrollHandle.new();
     let prefs = {};
     try { prefs = JSON.parse(localStorage.getItem("prefs") ?? "{}"); } catch {}
@@ -707,8 +710,15 @@ export default class Files extends View {
         const tool = await this.diffTool();
         if (!tool || !this.current(ctx)) return;
         const io = { exec, sleep: (ms) => cx.sleep(ms), on, tops };
-        const f = focused(), all = panes();
-        const plan = diffPlan({ tool, place, panes: all, argv: argvs(terminals()), tab: f?.tab ?? null, pane: f?.pane ?? null, on, tops, top, file, untracked });
+        const f = focused(), ask = { tool, place, tab: f?.tab ?? null, pane: f?.pane ?? null, on, tops, top, file, untracked };
+        let all = panes(), args = argvs(terminals());
+        let plan = diffPlan({ ...ask, panes: all, argv: args });
+        // A pane whose run may not be ended (diff.js's replaceable) is planned as if it weren't there.
+        if (plan.replace && !(await replaceable(plan.replace, args.get(plan.replace.terminal), tool, (t) => this.foregroundOf(t)))) {
+          if (!this.current(ctx)) return;
+          all = panes(); args = argvs(terminals());
+          plan = diffPlan({ ...ask, panes: all, argv: args, skip: new Set([plan.replace.pane]) });
+        }
         let mark = null;
         if (plan.open) {
           if (file && tool.mark) mark = await tool.mark(io);
@@ -748,10 +758,18 @@ export default class Files extends View {
       fresh = newPane(panes(), argvs(terminals()), { tool, tab: old.tab, before: known });
       if (!fresh) await cx.sleep(50);
     }
+    // Asked again just before: in a tab, something else may run there by now. Not proven, or
+    // gone from its place meanwhile: it stays, beside the new one.
+    const argv = argvs(terminals()).get(old.terminal);
+    if (!(await replaceable(old, argv, tool, (t) => this.foregroundOf(t)))) return fresh;
+    if (!panes().some((p) => p.pane === old.pane && p.terminal === old.terminal && p.tab === old.tab)) return fresh;
     if (fresh) run("pane.swap", { pane: fresh, target: old.pane });
     run("terminal.kill", { terminal: old.terminal });
     return fresh;
   }
+
+  // The program in front of a terminal (`hc get`), null without an answer within HC_MS.
+  foregroundOf(t) { return bounded(hc(["get", t, "--json"]).then(foregroundIn), HC_MS, this.after); }
 
   // The git client for the repo: its pane comes to the front, or a tab of its own opens.
   openGit(cx) {

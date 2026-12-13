@@ -449,7 +449,8 @@ on macOS, and can be dragged between 44 and 480px). Top to bottom:
     file (`hunk session navigate`).
   - `delta` (`git diff HEAD` with delta as pager, an untracked file against
     nothing): one run per file, not live; the new run takes the old pane's
-    place and width.
+    place and width. A tab's run is replaced only while it is still in
+    front: what was typed there after `q` stays.
   - `lazygit`: refreshes by itself; the file is picked there.
 
   Shift-Space and "Show diff in tab" use a tab instead (one already there

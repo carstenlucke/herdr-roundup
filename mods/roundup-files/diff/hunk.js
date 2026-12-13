@@ -1,6 +1,8 @@
 // hunk (hunk.dev): one pane per repo, which follows the working tree (--watch, new files
 // included) and is told which file to show through hunk's session daemon. No Herdr imports.
 
+import { program } from "./launch.js";
+
 const trim = (p) => String(p ?? "").replace(/[\\/]+$/, "");
 
 // The ids of the sessions `hunk session list --json` names for the repo. Anything else it
@@ -46,8 +48,9 @@ export async function sessionsNow({ exec, on, tops }) {
 export default {
   id: "hunk", name: "hunk", bin: "hunk",
   missing: "hunk isn't installed here", how: "npm i -g hunkdiff, brew install hunk, or see hunk.dev",
-  roles: ["diff"], programs: ["hunk"],
-  mine: (argv) => argv.includes("hunk"),
+  roles: ["diff"], programs: ["hunk"], runs: ["hunk"],
+  // hunk at the program's place: `nvim hunk` is no hunk.
+  mine: (argv) => program(argv) === "hunk",
   argv: () => ["hunk", "diff", "--watch"],
   file: "steer", live: true,
   // The sessions there are before a pane opens: the new pane's is the one to steer.

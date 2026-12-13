@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   TOOLS, AUTO, byId, withRole, choose, FRESH_WAIT, SHOWN_WAIT, PROBE_TRUST, installed, probe, unasked, repoFile, machineOf, shows, argvs, inRepo, logicalTop, toolPanes, diffPlan, gitPlan, newPane,
-  sessionIds, navigateArgs, steer, sessionsNow,
+  sessionIds, navigateArgs, steer, sessionsNow, program, launched, unwrap, foreground, replaceable, foregroundIn, bounded,
 } from "../mods/roundup-files/diff.js";
 
 // A pane whose terminal is named after it ("p2" → "t-p2"), so argv can be given per pane.
@@ -109,6 +109,71 @@ test("delta: one run per file against HEAD, an untracked file against nothing, p
   assert.equal(DELTA.mine(["git", "diff", "HEAD"]), false, "a git diff of someone's own");
 });
 
+test("launch: the program at its place, behind Herdr's shell launcher only in its exact form", () => {
+  assert.equal(program(["/opt/homebrew/bin/hunk", "diff", "--watch"]), "hunk");
+  assert.equal(program(["C:\\tools\\lazygit.EXE"]), "lazygit");
+  assert.equal(program(inShell(["lazygit"])), "lazygit");
+  assert.equal(program(["bash", "-c", "exec \"$@\"", "x", "hunk"]), "bash", "another shell's -c is no launcher");
+  assert.equal(program([]), "");
+  assert.equal(launched(inShell(["hunk"])), true);
+  assert.equal(launched(["/bin/zsh", "-lic", '"$@"; exec "$0" -li', "/bin/bash", "hunk"]), false, "the shell names itself");
+  assert.deepEqual(unwrap(inShell(["git", "log"])), ["git", "log"]);
+  assert.deepEqual(foreground(JSON.stringify({ foreground: { argv: ["git", "log"], pid: 7 } })), ["git", "log"]);
+  assert.equal(foreground(JSON.stringify({ foreground: { argv: [] } })), null, "pi's foreground had no arguments: no answer");
+  assert.equal(foreground("not json"), null);
+  assert.deepEqual(foregroundIn({ code: 0, stdout: JSON.stringify({ foreground: { argv: ["vim"] } }) }), ["vim"]);
+  assert.equal(foregroundIn({ code: 1, stdout: "" }), null);
+});
+
+test("mine: a tool's name as an argument is not the tool (nvim hunk, less lazygit, a delta file named lazygit)", () => {
+  assert.equal(HUNK.mine(["nvim", "hunk"]), false);
+  assert.equal(HUNK.mine(inShell(["nvim", "hunk"])), false);
+  assert.equal(LAZYGIT.mine(["less", "lazygit"]), false);
+  assert.equal(LAZYGIT.mine(deltaArgv("lazygit")), false);
+  assert.equal(HUNK.mine(deltaArgv("hunk")), false);
+  assert.equal(HUNK.mine(["/opt/homebrew/bin/hunk", "diff", "--watch"]), true);
+  assert.equal(DELTA.mine(["git", "-c", DELTA.argv({ top: TOP })[5], "log"]), false, "delta's pager in another place");
+  assert.equal(DELTA.mine(["vim", ...deltaArgv("a.ts")]), false);
+});
+
+test("shows: a tab whose shell runs something else after the tool ended is not the tool's", () => {
+  assert.equal(shows(pane("p1", "t", TOP, "vim"), inShell(deltaArgv("a.ts")), DELTA), false, "vim typed in delta's tab after q");
+  assert.equal(shows(pane("p1", "t", TOP, "less"), inShell(deltaArgv("a.ts")), DELTA), false);
+  assert.equal(shows(pane("p1", "t", TOP, "git"), inShell(deltaArgv("a.ts")), DELTA), true, "git runs there: kept, but not ended without a proof");
+  assert.equal(shows(pane("p1", "t", TOP, "vim"), inShell(["lazygit"]), LAZYGIT), false);
+  assert.equal(shows(pane("p1", "t", TOP, "vim"), inShell(["nvim", "hunk"]), HUNK), false);
+  assert.equal(shows(pane("p1", "t", TOP, "git"), deltaArgv("a.ts"), DELTA), true, "a split ends with its program: its argv says enough");
+});
+
+test("replaceable: a pane started directly is; one behind a tab's shell only while its own call is in front", async () => {
+  const old = pane("p2", "a", TOP, "git");
+  let asked = 0;
+  const fg = (argv) => async () => { asked++; return argv; };
+  assert.equal(await replaceable(old, deltaArgv("a.ts"), DELTA, fg(null)), true);
+  assert.equal(asked, 0, "not asked: the split ended with its program");
+  assert.equal(await replaceable(old, inShell(deltaArgv("a.ts")), DELTA, fg(deltaArgv("a.ts"))), true, "its own git call in front");
+  assert.equal(await replaceable(old, inShell(deltaArgv("a.ts")), DELTA, fg(["git", "log"])), false, "git log typed there after q");
+  assert.equal(await replaceable(old, inShell(deltaArgv("a.ts")), DELTA, fg(["vim", "hunk"])), false);
+  assert.equal(await replaceable(old, inShell(deltaArgv("a.ts")), DELTA, fg(null)), false, "no answer (hc's time ran out, no field): not ended");
+  assert.equal(await replaceable(old, inShell(deltaArgv("a.ts")), DELTA, () => Promise.reject(new Error("gone"))), false);
+  assert.equal(await replaceable(old, inShell(deltaArgv("a.ts")), DELTA, fg(inShell(deltaArgv("a.ts")))), false, "the shell itself in front");
+  assert.equal(await replaceable(old, ["git", "diff"], DELTA, fg(null)), false, "someone's own git diff");
+  assert.equal(await replaceable({ ...old, terminal: null }, deltaArgv("a.ts"), DELTA, fg(null)), false);
+});
+
+test("bounded: an answer in time, else the fallback once the timer fires; the timer is cancelled", async () => {
+  const timers = [];
+  const after = (ms, fn) => { const t = { ms, fn, cancelled: false, cancel() { this.cancelled = true; } }; timers.push(t); return t; };
+  assert.equal(await bounded(Promise.resolve(5), 100, after), 5);
+  assert.equal(timers[0].cancelled, true);
+  const never = new Promise(() => {});
+  const p = bounded(never, 100, after, "late");
+  timers[1].fn();
+  assert.equal(await p, "late");
+  assert.equal(await bounded(Promise.reject(new Error("x")), 100, after), null);
+  assert.equal(await bounded(Promise.resolve(1), 100, () => { throw new Error("cx closed"); }), null, "no timer: no answer");
+});
+
 test("repoFile: git's prefix and the panel's path, with /", () => {
   assert.equal(repoFile("", "src/a.ts"), "src/a.ts");
   assert.equal(repoFile("packages/web/", "src/a.ts"), "packages/web/src/a.ts");
@@ -182,6 +247,14 @@ test("diffPlan with a tool that takes no file (lazygit): its pane opens or stays
   const base = { tool: LAZYGIT, argv: NONE, place: "right", tab: "a", pane: "p1", on: null, tops: [TOP], top: TOP, file: "src/b.ts" };
   assert.deepEqual(diffPlan({ ...base, panes: [pane("p1", "a", TOP, "claude")] }), { open: ["pane.split", { direction: "right", pane: "p1", argv: ["lazygit"] }] });
   assert.deepEqual(diffPlan({ ...base, panes: [pane("p1", "a", TOP, "claude"), pane("p2", "a", TOP, "lazygit")] }), { reuse: "p2", focus: false });
+});
+
+test("diffPlan skip: a pane that may not be replaced is planned as if it weren't there", () => {
+  const agent = pane("p1", "a", TOP, "claude"), old = pane("p2", "a", TOP, "git"), far = pane("p3", "b", TOP, "git");
+  const argv = new Map([["t-p2", deltaArgv("a.ts")], ["t-p3", inShell(deltaArgv(null))]]);
+  const base = { tool: DELTA, argv, place: "right", tab: "a", pane: "p1", on: null, tops: [TOP], top: TOP, file: "src/b.ts" };
+  assert.deepEqual(diffPlan({ ...base, place: "tab", panes: [agent, old, far], skip: new Set(["p3"]) }), { open: ["terminal.open", { argv: deltaArgv("src/b.ts"), folder: TOP, place: "tab" }] });
+  assert.deepEqual(diffPlan({ ...base, panes: [agent, old], skip: new Set(["p2"]) }).open[1].pane, "p1");
 });
 
 test("newPane: the tool's pane in that tab which wasn't there before", () => {
